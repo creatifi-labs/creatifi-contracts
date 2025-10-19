@@ -1,9 +1,25 @@
+## CARA DEPLOYNYAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA LIHAT INI GUYSSSSSSSSSSSSSSSSSSS
+
+- jalankan dulu anvil, tinggal ketik 'anvil' di terminal
+- di terminal tsb, bakal muncul priv key. nah priv keynya kalian copas aja, masukin ke file .env
+- misalnya: PRIVATE_KEY = "0xblablablablabla"
+- tinggal jalankan command berikut:
+ ```shell
+forge script script/Deploy.s.sol --rpc-url http://127.0.0.1:8545 --broadcast'
+```
+
+
+
+
+
+
+
+
 ## Foundry
 
 **Foundry is a blazing fast, portable and modular toolkit for Ethereum application development written in Rust.**
 
 Foundry consists of:
-
 - **Forge**: Ethereum testing framework (like Truffle, Hardhat and DappTools).
 - **Cast**: Swiss army knife for interacting with EVM smart contracts, sending transactions and getting chain data.
 - **Anvil**: Local Ethereum node, akin to Ganache, Hardhat Network.
