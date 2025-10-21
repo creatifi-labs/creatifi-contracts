@@ -94,14 +94,35 @@ contract ProjectFactory is ReentrancyGuard, Ownable {
         require(!p.allMilestonesReleased, "Project already finished");
         require(msg.value > 0, "No ETH sent");
 
-        p.totalRaised += msg.value;
-        contributions[_projectId][msg.sender] += msg.value;
+        uint256 newTotal = p.totalRaised + msg.value;
 
+        // Jika melebihi target, kembalikan kelebihannya ke supporter
+        if (newTotal > p.targetAmount) {
+            uint256 excess = newTotal - p.targetAmount;
+            uint256 accepted = msg.value - excess;
+
+            // hanya terima hingga target
+            p.totalRaised += accepted;
+            contributions[_projectId][msg.sender] += accepted;
+
+            // refund kelebihan
+            (bool refundSuccess, ) = payable(msg.sender).call{value: excess}("");
+            require(refundSuccess, "Refund failed");
+        } else {
+            // kalau belum sampai target, terima penuh
+            p.totalRaised = newTotal;
+            contributions[_projectId][msg.sender] += msg.value;
+        }
+
+        // mint NFT bukti dukungan
         rewardNFT.mintSupportNFT(msg.sender, _rewardURI);
+
+        // update skor reputasi supporter
         reputationManager.updateScore(msg.sender, msg.value);
 
         emit ProjectSupported(_projectId, msg.sender, msg.value);
     }
+
 
     // ------------------------------------------------
     // Pencairan milestone (bertahap)
