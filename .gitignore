@@ -9,6 +9,7 @@ out/
 
 # Docs
 docs/
+script/DeployDev.s.sol
 
 # Dotenv file
 .env

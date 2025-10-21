@@ -37,14 +37,14 @@ contract DeployDev is Script {
         // --- creator creates a campaign (uris kosong) ---
         vm.startBroadcast(creatorPk);
 
-        uint96;
+        uint96[] memory prices = new uint96[](1);
         prices[0] = 0.001 ether;
 
-        uint32;
+        uint32[] memory caps = new uint32[](1);
         caps[0] = 5;
 
-        string;
-        uris[0] = ""; // belum pakai IPFS
+        string[] memory uris = new string[](1);
+        uris[0] = "";
 
         factory.createCampaign(
             prices,
