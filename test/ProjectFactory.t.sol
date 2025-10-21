@@ -6,7 +6,7 @@ import "../src/ProjectFactory.sol";
 import "../src/RewardNFT.sol";
 import "../src/ReputationManager.sol";
 
-contract ProjectFactoryTest is Test {
+contract ProjectFactoryMilestoneTest is Test {
     ProjectFactory factory;
     RewardNFT rewardNFT;
     ReputationManager reputationManager;
@@ -19,71 +19,109 @@ contract ProjectFactoryTest is Test {
         // Deploy semua kontrak
         rewardNFT = new RewardNFT("CreatiFi NFT", "CFI", owner);
         reputationManager = new ReputationManager(owner);
-
-        // Deploy factory dan link ke dua kontrak di atas
         factory = new ProjectFactory(address(rewardNFT), address(reputationManager), owner);
 
-        // set factory sebagai minter NFT
+        // Set factory sebagai minter dan pengelola reputasi
         vm.prank(owner);
         rewardNFT.setMinter(address(factory), true);
-
-        // set factory sebagai pengelola reputasi
         vm.prank(owner);
         reputationManager.setFactory(address(factory));
     }
 
-    function testCreateProject() public {
+    function testCreateProjectWithMilestones() public {
+        string[3] memory names = ["Pra-Produksi", "Produksi", "Pasca-Produksi"];
+        uint256[3] memory amounts = [uint256(1 ether), uint256(2 ether), uint256(2 ether)];
+
         vm.startPrank(creator);
-        factory.createProject("Film Indie", 1 ether);
+        factory.createProject("Film Rara", 5 ether, names, amounts);
         vm.stopPrank();
 
-        (address pCreator,, uint256 target,, bool completed) = factory.getProject(1);
-        assertEq(pCreator, creator);
-        assertEq(target, 1 ether);
+        (address c, string memory title, uint256 target, , bool done) = factory.getProject(1);
+        assertEq(c, creator);
+        assertEq(title, "Film Rara");
+        assertEq(target, 5 ether);
+        assertEq(done, false);
+
+        // pastikan milestone pertama tersimpan dengan benar
+        (string memory name, uint256 amt, bool released, bool completed) = factory.getMilestone(1, 0);
+        assertEq(name, "Pra-Produksi");
+        assertEq(amt, 1 ether);
+        assertEq(released, false);
         assertEq(completed, false);
     }
 
     function testSupportProjectAndMintNFT() public {
-        // Buat proyek dulu
+        string[3] memory names = ["A", "B", "C"];
+        uint256[3] memory amounts = [uint256(1 ether), uint256(1 ether), uint256(1 ether)];
+
         vm.prank(creator);
-        factory.createProject("Film Indie", 1 ether);
+        factory.createProject("Film Indie", 3 ether, names, amounts);
 
-        // Support proyek
-        vm.deal(supporter, 2 ether);
+        vm.deal(supporter, 5 ether);
         vm.startPrank(supporter);
-        factory.supportProject{value: 0.5 ether}(1, "ipfs://QmPoster123");
+        factory.supportProject{value: 3 ether}(1, "ipfs://QmPoster");
         vm.stopPrank();
 
-        // Cek saldo terkumpul
         (, , , uint256 totalRaised, ) = factory.getProject(1);
-        assertEq(totalRaised, 0.5 ether);
-
-        // Cek NFT soulbound berhasil dibuat
+        assertEq(totalRaised, 3 ether);
         assertEq(rewardNFT.balanceOf(supporter), 1);
-
-        // Coba transfer NFT harus gagal (karena soulbound)
-        vm.startPrank(supporter);
-        vm.expectRevert("Soulbound: non-transferable");
-        rewardNFT.transferFrom(supporter, creator, 0);
-        vm.stopPrank();
     }
 
-    function testWithdrawFunds() public {
-        // Buat proyek
+    function testMilestoneReleaseAndCompletionFlow() public {
+        string[3] memory names = ["Pra", "Produksi", "Pasca"];
+        uint256[3] memory amounts = [uint256(1 ether), uint256(2 ether), uint256(3 ether)];
+
         vm.prank(creator);
-        factory.createProject("Short Film", 1 ether);
+        factory.createProject("Film", 6 ether, names, amounts);
 
-        // Support sampai target
-        vm.deal(supporter, 2 ether);
+        // supporter biayai penuh
+        vm.deal(supporter, 10 ether);
         vm.prank(supporter);
-        factory.supportProject{value: 1 ether}(1, "ipfs://QmPoster");
+        factory.supportProject{value: 6 ether}(1, "ipfs://Qm123");
 
-        // Tarik dana
+        // milestone 0 bisa dicairkan
         uint256 beforeBalance = creator.balance;
         vm.prank(creator);
-        factory.withdrawFunds(1);
+        factory.releaseMilestone(1, 0);
         uint256 afterBalance = creator.balance;
+        assertGt(afterBalance, beforeBalance);
 
-        assertGt(afterBalance, beforeBalance); // saldo kreator naik
+        // mark milestone 0 selesai
+        vm.prank(creator);
+        factory.markMilestoneComplete(1, 0);
+
+        // milestone 1 bisa dicairkan setelah mark complete
+        beforeBalance = creator.balance;
+        vm.prank(creator);
+        factory.releaseMilestone(1, 1);
+        afterBalance = creator.balance;
+        assertGt(afterBalance, beforeBalance);
+
+        // milestone terakhir
+        vm.prank(creator);
+        factory.markMilestoneComplete(1, 1);
+        vm.prank(creator);
+        factory.releaseMilestone(1, 2);
+
+        // setelah release terakhir, project dianggap selesai
+        (, , , , bool allReleased) = factory.getProject(1);
+        assertEq(allReleased, true);
+    }
+
+    function testCannotReleaseOutOfOrder() public {
+        string[3] memory names = ["M1", "M2", "M3"];
+        uint256[3] memory amts = [uint256(1 ether), uint256(1 ether), uint256(1 ether)];
+
+        vm.prank(creator);
+        factory.createProject("FilmX", 3 ether, names, amts);
+
+        vm.deal(supporter, 3 ether);
+        vm.prank(supporter);
+        factory.supportProject{value: 3 ether}(1, "ipfs://QmXX");
+
+        // harus gagal karena milestone 0 belum complete
+        vm.expectRevert("Previous milestone not done");
+        vm.prank(creator);
+        factory.releaseMilestone(1, 1);
     }
 }

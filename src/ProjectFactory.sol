@@ -1,77 +1,89 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.20;
 
-// Import keamanan & otorisasi
 import "@openzeppelin/contracts/utils/ReentrancyGuard.sol";
 import "@openzeppelin/contracts/access/Ownable.sol";
 
-// Import dua kontrak utama
 import "./RewardNFT.sol";
 import "./ReputationManager.sol";
 
 contract ProjectFactory is ReentrancyGuard, Ownable {
-    // -----------------------------
-    // STRUKTUR DATA
-    // -----------------------------
-
-    struct Project {
-        address creator;        // alamat pembuat proyek
-        string title;           // nama atau judul proyek
-        uint256 targetAmount;   // target pendanaan
-        uint256 totalRaised;    // total ETH yang sudah terkumpul
-        bool completed;         // status apakah proyek sudah ditutup
+    struct Milestone {
+        string name;
+        uint256 amount;
+        bool released;
+        bool completed;
     }
 
-    // kontrak eksternal yang digunakan
+    struct Project {
+        address creator;
+        string title;
+        uint256 targetAmount;
+        uint256 totalRaised;
+        bool allMilestonesReleased;
+        mapping(uint256 => Milestone) milestones;
+        uint8 milestoneCount;
+    }
+
     RewardNFT public rewardNFT;
     ReputationManager public reputationManager;
 
-    uint256 public projectCount; // penghitung total proyek
-    mapping(uint256 => Project) public projects; // menyimpan semua proyek berdasarkan ID
-    mapping(uint256 => mapping(address => uint256)) public contributions; // kontribusi supporter per proyek
-
-    // -----------------------------
-    // EVENTS
-    // -----------------------------
+    uint256 public projectCount;
+    mapping(uint256 => Project) private projects;
+    mapping(uint256 => mapping(address => uint256)) public contributions;
 
     event ProjectCreated(uint256 indexed projectId, address indexed creator, string title, uint256 targetAmount);
+    event MilestoneCreated(uint256 indexed projectId, uint256 index, string name, uint256 amount);
     event ProjectSupported(uint256 indexed projectId, address indexed supporter, uint256 amount);
-    event FundsWithdrawn(uint256 indexed projectId, address indexed creator, uint256 amount);
+    event MilestoneReleased(uint256 indexed projectId, uint256 index, uint256 amount);
+    event MilestoneCompleted(uint256 indexed projectId, uint256 index);
+    event AllFundsReleased(uint256 indexed projectId);
 
-    // -----------------------------
-    // KONSTRUKTOR
-    // -----------------------------
-
-    constructor(
-        address _rewardNFT,
-        address _reputationManager,
-        address _owner
-    ) Ownable(_owner) {
+    constructor(address _rewardNFT, address _reputationManager, address _owner) Ownable(_owner) {
         rewardNFT = RewardNFT(_rewardNFT);
         reputationManager = ReputationManager(_reputationManager);
     }
 
-    // -----------------------------
-    // 1. BUAT PROYEK BARU
-    // -----------------------------
-    function createProject(string memory _title, uint256 _targetAmount) external {
+    // ------------------------------------------------
+    // 1️⃣ Buat proyek + milestone
+    // ------------------------------------------------
+    function createProject(
+        string memory _title,
+        uint256 _targetAmount,
+        string[3] memory _milestoneNames,
+        uint256[3] memory _milestoneAmounts
+    ) external {
         require(_targetAmount > 0, "Target must be > 0");
+        require(
+            _milestoneAmounts[0] + _milestoneAmounts[1] + _milestoneAmounts[2] == _targetAmount,
+            "Milestones total != target"
+        );
 
         projectCount++;
-        projects[projectCount] = Project({
-            creator: msg.sender,
-            title: _title,
-            targetAmount: _targetAmount,
-            totalRaised: 0,
-            completed: false
-        });
+        Project storage p = projects[projectCount];
+        p.creator = msg.sender;
+        p.title = _title;
+        p.targetAmount = _targetAmount;
+        p.totalRaised = 0;
+        p.allMilestonesReleased = false;
+        p.milestoneCount = 3;
+
+        for (uint8 i = 0; i < 3; i++) {
+            p.milestones[i] = Milestone({
+                name: _milestoneNames[i],
+                amount: _milestoneAmounts[i],
+                released: false,
+                completed: false
+            });
+            emit MilestoneCreated(projectCount, i, _milestoneNames[i], _milestoneAmounts[i]);
+        }
 
         emit ProjectCreated(projectCount, msg.sender, _title, _targetAmount);
     }
 
-    // -----------------------------
-    // 2. SUPPORT PROYEK
-    // -----------------------------
+    // ------------------------------------------------
+    // 2️⃣ Dukung proyek
+    // ------------------------------------------------
     function supportProject(uint256 _projectId, string memory _rewardURI)
         external
         payable
@@ -79,49 +91,77 @@ contract ProjectFactory is ReentrancyGuard, Ownable {
     {
         Project storage p = projects[_projectId];
         require(p.creator != address(0), "Project not found");
-        require(!p.completed, "Project closed");
+        require(!p.allMilestonesReleased, "Project already finished");
         require(msg.value > 0, "No ETH sent");
 
-        // tambah jumlah dana yang terkumpul
         p.totalRaised += msg.value;
         contributions[_projectId][msg.sender] += msg.value;
 
-        // mint NFT bukti dukungan
         rewardNFT.mintSupportNFT(msg.sender, _rewardURI);
-
-        // update skor reputasi supporter
         reputationManager.updateScore(msg.sender, msg.value);
 
         emit ProjectSupported(_projectId, msg.sender, msg.value);
     }
 
-    // -----------------------------
-    // 3. PENARIKAN DANA KREATOR
-    // -----------------------------
-    function withdrawFunds(uint256 _projectId) external nonReentrant {
+    // ------------------------------------------------
+    // 3️⃣ Pencairan milestone (bertahap)
+    // ------------------------------------------------
+    function releaseMilestone(uint256 _projectId, uint8 _milestoneIndex) external nonReentrant {
         Project storage p = projects[_projectId];
-        require(p.creator == msg.sender, "Only creator can withdraw");
-        require(!p.completed, "Already withdrawn");
+        require(msg.sender == p.creator, "Only creator");
         require(p.totalRaised >= p.targetAmount, "Target not reached");
+        require(_milestoneIndex < p.milestoneCount, "Invalid milestone");
+        Milestone storage m = p.milestones[_milestoneIndex];
+        require(!m.released, "Already released");
+        if (_milestoneIndex > 0) {
+            require(p.milestones[_milestoneIndex - 1].completed, "Previous milestone not done");
+        }
 
-        p.completed = true; // tandai proyek selesai
-
-        // transfer semua dana ke kreator
-        (bool sent, ) = p.creator.call{value: p.totalRaised}("");
+        m.released = true;
+        (bool sent, ) = p.creator.call{value: m.amount}("");
         require(sent, "Transfer failed");
 
-        emit FundsWithdrawn(_projectId, p.creator, p.totalRaised);
+        emit MilestoneReleased(_projectId, _milestoneIndex, m.amount);
+
+        // Jika milestone terakhir sudah dicairkan
+        if (_milestoneIndex == 2) {
+            p.allMilestonesReleased = true;
+            emit AllFundsReleased(_projectId);
+        }
     }
 
-    // -----------------------------
-    // 4. CEK INFO PROYEK
-    // -----------------------------
+    // ------------------------------------------------
+    // 4️⃣ Tandai milestone selesai
+    // ------------------------------------------------
+    function markMilestoneComplete(uint256 _projectId, uint8 _milestoneIndex) external {
+        Project storage p = projects[_projectId];
+        require(msg.sender == p.creator, "Only creator");
+        require(_milestoneIndex < p.milestoneCount, "Invalid milestone");
+        require(p.milestones[_milestoneIndex].released, "Milestone not yet released");
+        require(!p.milestones[_milestoneIndex].completed, "Already marked complete");
+
+        p.milestones[_milestoneIndex].completed = true;
+        emit MilestoneCompleted(_projectId, _milestoneIndex);
+    }
+
+    // ------------------------------------------------
+    // 5️⃣ Ambil info proyek dan milestone
+    // ------------------------------------------------
     function getProject(uint256 _projectId)
         external
         view
         returns (address, string memory, uint256, uint256, bool)
     {
-        Project memory p = projects[_projectId];
-        return (p.creator, p.title, p.targetAmount, p.totalRaised, p.completed);
+        Project storage p = projects[_projectId];
+        return (p.creator, p.title, p.targetAmount, p.totalRaised, p.allMilestonesReleased);
+    }
+
+    function getMilestone(uint256 _projectId, uint8 _index)
+        external
+        view
+        returns (string memory, uint256, bool, bool)
+    {
+        Milestone storage m = projects[_projectId].milestones[_index];
+        return (m.name, m.amount, m.released, m.completed);
     }
 }
