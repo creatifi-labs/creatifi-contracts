@@ -45,7 +45,7 @@ contract ProjectFactory is ReentrancyGuard, Ownable {
     }
 
     // ------------------------------------------------
-    // 1️⃣ Buat proyek + milestone
+    // Buat proyek + milestone
     // ------------------------------------------------
     function createProject(
         string memory _title,
@@ -82,7 +82,7 @@ contract ProjectFactory is ReentrancyGuard, Ownable {
     }
 
     // ------------------------------------------------
-    // 2️⃣ Dukung proyek
+    // Dukung proyek
     // ------------------------------------------------
     function supportProject(uint256 _projectId, string memory _rewardURI)
         external
@@ -104,7 +104,7 @@ contract ProjectFactory is ReentrancyGuard, Ownable {
     }
 
     // ------------------------------------------------
-    // 3️⃣ Pencairan milestone (bertahap)
+    // Pencairan milestone (bertahap)
     // ------------------------------------------------
     function releaseMilestone(uint256 _projectId, uint8 _milestoneIndex) external nonReentrant {
         Project storage p = projects[_projectId];
@@ -131,7 +131,7 @@ contract ProjectFactory is ReentrancyGuard, Ownable {
     }
 
     // ------------------------------------------------
-    // 4️⃣ Tandai milestone selesai
+    // Tandai milestone selesai
     // ------------------------------------------------
     function markMilestoneComplete(uint256 _projectId, uint8 _milestoneIndex) external {
         Project storage p = projects[_projectId];
@@ -145,7 +145,7 @@ contract ProjectFactory is ReentrancyGuard, Ownable {
     }
 
     // ------------------------------------------------
-    // 5️⃣ Ambil info proyek dan milestone
+    // Ambil info proyek dan milestone
     // ------------------------------------------------
     function getProject(uint256 _projectId)
         external
