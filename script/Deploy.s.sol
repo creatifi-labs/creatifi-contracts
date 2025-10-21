@@ -8,42 +8,44 @@ import "../src/ProjectFactory.sol";
 
 contract DeployScript is Script {
     function run() external {
-        // Ambil private key dari environment variable (lebih aman)
+        // Ambil private key dari environment variable
         uint256 deployerPrivateKey = vm.envUint("PRIVATE_KEY");
         address deployer = vm.addr(deployerPrivateKey);
 
         vm.startBroadcast(deployerPrivateKey);
-
         console.log("Deploying contracts from:", deployer);
 
-        //  Deploy RewardNFT
+        // 1. Deploy RewardNFT
         RewardNFT rewardNFT = new RewardNFT(
             "CreatiFi Soulbound",
             "CFI",
             deployer
         );
-        console.log(" RewardNFT deployed at:", address(rewardNFT));
+        console.log("RewardNFT deployed at:", address(rewardNFT));
 
-        // Deploy ReputationManager
+        // 2. Deploy ReputationManager
         ReputationManager reputationManager = new ReputationManager(deployer);
-        console.log(" ReputationManager deployed at:", address(reputationManager));
+        console.log("ReputationManager deployed at:", address(reputationManager));
 
-        // Deploy ProjectFactory
+        // 3. Deploy ProjectFactory
         ProjectFactory factory = new ProjectFactory(
             address(rewardNFT),
             address(reputationManager),
             deployer
         );
-        console.log(" ProjectFactory deployed at:", address(factory));
+        console.log("ProjectFactory deployed at:", address(factory));
 
-        // Set permission factory sebagai minter di RewardNFT
+        // 4. Set izin antar kontrak
         rewardNFT.setMinter(address(factory), true);
-        console.log("Factory authorized as NFT minter");
-
-        // Set permission factory di ReputationManager
         reputationManager.setFactory(address(factory));
-        console.log("Factory linked to ReputationManager");
+
+        console.log("Factory authorized as NFT minter and linked to ReputationManager");
 
         vm.stopBroadcast();
+
+        console.log("Deployment complete.");
+        console.log("RewardNFT address:", address(rewardNFT));
+        console.log("ReputationManager address:", address(reputationManager));
+        console.log("ProjectFactory address:", address(factory));
     }
 }
