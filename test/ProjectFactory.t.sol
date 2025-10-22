@@ -64,13 +64,22 @@ contract ProjectFactoryMilestoneTest is Test {
         factory.createProject("Film Indie", 3 ether, names, amounts, rewardURI);
 
         vm.deal(supporter, 5 ether);
+        
+        // Untuk mencapai 3 ether di proyek, supporter harus kirim lebih
+        // Formula: netAmount = msg.value - (msg.value * 25 / 1025)
+        // Untuk netAmount = 3 ether, msg.value ≈ 3.075 ether
+        uint256 valueToSend = 3.075 ether;
+        
         vm.startPrank(supporter);
-        factory.supportProject{value: 3 ether}(1);
+        factory.supportProject{value: valueToSend}(1);
         vm.stopPrank();
 
         (, , , uint256 totalRaised, ) = factory.getProject(1);
-        assertEq(totalRaised, 3 ether);
+        assertApproxEqAbs(totalRaised, 3 ether, 0.01 ether);
         assertEq(rewardNFT.balanceOf(supporter), 1);
+        
+        // Cek fee diterima owner
+        assertGt(owner.balance, 0);
     }
 
     function testMilestoneReleaseAndCompletionFlow() public {
@@ -81,17 +90,18 @@ contract ProjectFactoryMilestoneTest is Test {
         vm.prank(creator);
         factory.createProject("Film", 6 ether, names, amounts, rewardURI);
 
-        // supporter biayai penuh
+        // supporter biayai penuh (6 ether + fee 2.5%)
+        // Untuk 6 ether net, perlu kirim 6.15 ether
         vm.deal(supporter, 10 ether);
         vm.prank(supporter);
-        factory.supportProject{value: 6 ether}(1);
+        factory.supportProject{value: 6.15 ether}(1);
 
         // milestone 0 bisa dicairkan
         uint256 beforeBalance = creator.balance;
         vm.prank(creator);
         factory.releaseMilestone(1, 0);
         uint256 afterBalance = creator.balance;
-        assertGt(afterBalance, beforeBalance);
+        assertEq(afterBalance - beforeBalance, 1 ether);
 
         // mark milestone 0 selesai
         vm.prank(creator);
@@ -102,13 +112,17 @@ contract ProjectFactoryMilestoneTest is Test {
         vm.prank(creator);
         factory.releaseMilestone(1, 1);
         afterBalance = creator.balance;
-        assertGt(afterBalance, beforeBalance);
+        assertEq(afterBalance - beforeBalance, 2 ether);
 
         // milestone terakhir
         vm.prank(creator);
         factory.markMilestoneComplete(1, 1);
+        
+        beforeBalance = creator.balance;
         vm.prank(creator);
         factory.releaseMilestone(1, 2);
+        afterBalance = creator.balance;
+        assertEq(afterBalance - beforeBalance, 3 ether);
 
         // setelah release terakhir, project dianggap selesai
         (, , , , bool allReleased) = factory.getProject(1);
@@ -123,9 +137,9 @@ contract ProjectFactoryMilestoneTest is Test {
         vm.prank(creator);
         factory.createProject("FilmX", 3 ether, names, amts, rewardURI);
 
-        vm.deal(supporter, 3 ether);
+        vm.deal(supporter, 5 ether);
         vm.prank(supporter);
-        factory.supportProject{value: 3 ether}(1);
+        factory.supportProject{value: 3.075 ether}(1);
 
         // harus gagal karena milestone 0 belum complete
         vm.expectRevert("Previous milestone not done");
@@ -146,7 +160,10 @@ contract ProjectFactoryMilestoneTest is Test {
 
         uint256 beforeBalance = supporter.balance;
 
-        // Support dengan 7 ETH padahal target cuma 5 ETH
+        // Support dengan 7 ETH 
+        // Fee akan diambil dulu: 7 * 25/1025 ≈ 0.1707 ETH
+        // Net amount: 7 - 0.1707 ≈ 6.829 ETH
+        // Target hanya 5 ETH, jadi excess ≈ 1.829 ETH akan di-refund
         factory.supportProject{value: 7 ether}(1);
 
         uint256 afterBalance = supporter.balance;
@@ -155,11 +172,110 @@ contract ProjectFactoryMilestoneTest is Test {
         (, , , uint256 totalRaised, ) = factory.getProject(1);
         assertEq(totalRaised, 5 ether);
 
-        // Pastikan supporter menerima refund
+        // Hitung berapa yang sebenarnya spent
+        // Fee: 7 * 25/1025 ≈ 0.1707 ETH
+        // Accepted: 5 ETH
+        // Total spent: 5 + 0.1707 ≈ 5.1707 ETH
         uint256 spent = beforeBalance - afterBalance;
-        assertApproxEqAbs(spent, 5 ether, 0.01 ether);
+        assertApproxEqAbs(spent, 5.1707 ether, 0.01 ether);
 
         // NFT tetap di-mint
         assertEq(rewardNFT.balanceOf(supporter), 1);
+        
+        // Owner menerima fee
+        assertApproxEqAbs(owner.balance, 0.1707 ether, 0.01 ether);
+    }
+
+    // Test fee calculation
+    function testFeeCalculation() public {
+        string[3] memory names = ["A", "B", "C"];
+        uint256[3] memory amounts = [uint256(1 ether), uint256(1 ether), uint256(1 ether)];
+        string memory rewardURI = "ipfs://QmTest";
+
+        vm.prank(creator);
+        factory.createProject("Test Project", 3 ether, names, amounts, rewardURI);
+
+        vm.deal(supporter, 10 ether);
+        
+        uint256 ownerBalanceBefore = owner.balance;
+        
+        vm.prank(supporter);
+        factory.supportProject{value: 1 ether}(1);
+        
+        uint256 ownerBalanceAfter = owner.balance;
+        uint256 feeReceived = ownerBalanceAfter - ownerBalanceBefore;
+        
+        // Fee harus ≈ 1 ether * 25/1025 ≈ 0.024390 ether
+        assertApproxEqAbs(feeReceived, 0.024390 ether, 0.0001 ether);
+    }
+
+    // Test multiple supporters
+    function testMultipleSupporters() public {
+        string[3] memory names = ["A", "B", "C"];
+        uint256[3] memory amounts = [uint256(1 ether), uint256(1 ether), uint256(1 ether)];
+        string memory rewardURI = "ipfs://QmMulti";
+
+        vm.prank(creator);
+        factory.createProject("Multi Support", 3 ether, names, amounts, rewardURI);
+
+        address supporter2 = address(0x4);
+        
+        vm.deal(supporter, 5 ether);
+        vm.deal(supporter2, 5 ether);
+        
+        // Supporter 1: kirim 1.5 ether
+        vm.prank(supporter);
+        factory.supportProject{value: 1.5 ether}(1);
+        
+        // Supporter 2: kirim 1.5 ether
+        vm.prank(supporter2);
+        factory.supportProject{value: 1.5 ether}(1);
+        
+        // Cek total raised mendekati 3 ether
+        (, , , uint256 totalRaised, ) = factory.getProject(1);
+        assertApproxEqAbs(totalRaised, 3 ether, 0.1 ether);
+        
+        // Kedua supporter dapat NFT
+        assertEq(rewardNFT.balanceOf(supporter), 1);
+        assertEq(rewardNFT.balanceOf(supporter2), 1);
+    }
+
+    // Test cannot release before target reached
+    function testCannotReleaseBeforeTargetReached() public {
+        string[3] memory names = ["A", "B", "C"];
+        uint256[3] memory amounts = [uint256(1 ether), uint256(1 ether), uint256(1 ether)];
+        string memory rewardURI = "ipfs://QmTest";
+
+        vm.prank(creator);
+        factory.createProject("Test", 3 ether, names, amounts, rewardURI);
+
+        // Support hanya sebagian
+        vm.deal(supporter, 5 ether);
+        vm.prank(supporter);
+        factory.supportProject{value: 1 ether}(1);
+
+        // Coba release milestone harus gagal
+        vm.expectRevert("Target not reached");
+        vm.prank(creator);
+        factory.releaseMilestone(1, 0);
+    }
+
+    // Test only creator can release milestone
+    function testOnlyCreatorCanReleaseMilestone() public {
+        string[3] memory names = ["A", "B", "C"];
+        uint256[3] memory amounts = [uint256(1 ether), uint256(1 ether), uint256(1 ether)];
+        string memory rewardURI = "ipfs://QmTest";
+
+        vm.prank(creator);
+        factory.createProject("Test", 3 ether, names, amounts, rewardURI);
+
+        vm.deal(supporter, 5 ether);
+        vm.prank(supporter);
+        factory.supportProject{value: 3.075 ether}(1);
+
+        // Non-creator coba release harus gagal
+        vm.expectRevert("Only creator");
+        vm.prank(supporter);
+        factory.releaseMilestone(1, 0);
     }
 }

@@ -20,12 +20,12 @@ contract RewardNFT is ERC721URIStorage, ERC721Enumerable, Ownable {
     }
 
     // Mint NFT soulbound ke supporter
-    function mintSupportNFT(address to, string memory tokenURI) external {
+    function mintSupportNFT(address to, string memory uri) external {
         require(minters[msg.sender], "Not authorized to mint");
 
         uint256 tokenId = nextTokenId++;
         _safeMint(to, tokenId);
-        _setTokenURI(tokenId, tokenURI);
+        _setTokenURI(tokenId, uri);
     }
 
     // Hook: blokir semua bentuk transfer (Soulbound)
