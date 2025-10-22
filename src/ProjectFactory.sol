@@ -131,7 +131,7 @@ contract ProjectFactory is ReentrancyGuard, Ownable {
             rewardNFT.mintSupportNFT(msg.sender, p.rewardURI);
 
             // update skor reputasi dengan jumlah yang diterima (accepted)
-            reputationManager.updateScore(msg.sender, accepted);
+            reputationManager.updateScore(msg.sender, _projectId, accepted);
 
             emit ProjectSupported(_projectId, msg.sender, accepted);
         } else {
