@@ -21,6 +21,8 @@ contract ProjectFactory is ReentrancyGuard, Ownable {
         uint256 targetAmount;
         uint256 totalRaised;
         bool allMilestonesReleased;
+        // reward URI standar untuk semua supporter di proyek ini
+        string rewardURI;
         mapping(uint256 => Milestone) milestones;
         uint8 milestoneCount;
     }
@@ -34,7 +36,7 @@ contract ProjectFactory is ReentrancyGuard, Ownable {
 
     event ProjectCreated(uint256 indexed projectId, address indexed creator, string title, uint256 targetAmount);
     event MilestoneCreated(uint256 indexed projectId, uint256 index, string name, uint256 amount);
-    event ProjectSupported(uint256 indexed projectId, address indexed supporter, uint256 amount);
+    event ProjectSupported(uint256 indexed projectId, address indexed supporter, uint256 acceptedAmount);
     event MilestoneReleased(uint256 indexed projectId, uint256 index, uint256 amount);
     event MilestoneCompleted(uint256 indexed projectId, uint256 index);
     event AllFundsReleased(uint256 indexed projectId);
@@ -45,13 +47,14 @@ contract ProjectFactory is ReentrancyGuard, Ownable {
     }
 
     // ------------------------------------------------
-    // Buat proyek + milestone
+    // Buat proyek + milestone + rewardURI (standar per proyek)
     // ------------------------------------------------
     function createProject(
         string memory _title,
         uint256 _targetAmount,
         string[3] memory _milestoneNames,
-        uint256[3] memory _milestoneAmounts
+        uint256[3] memory _milestoneAmounts,
+        string memory _rewardURI
     ) external {
         require(_targetAmount > 0, "Target must be > 0");
         require(
@@ -67,6 +70,7 @@ contract ProjectFactory is ReentrancyGuard, Ownable {
         p.totalRaised = 0;
         p.allMilestonesReleased = false;
         p.milestoneCount = 3;
+        p.rewardURI = _rewardURI;
 
         for (uint8 i = 0; i < 3; i++) {
             p.milestones[i] = Milestone({
@@ -82,9 +86,9 @@ contract ProjectFactory is ReentrancyGuard, Ownable {
     }
 
     // ------------------------------------------------
-    // Dukung proyek
+    // Dukung proyek (supporter tidak mengirim rewardURI lagi)
     // ------------------------------------------------
-    function supportProject(uint256 _projectId, string memory _rewardURI)
+    function supportProject(uint256 _projectId)
         external
         payable
         nonReentrant
@@ -95,34 +99,46 @@ contract ProjectFactory is ReentrancyGuard, Ownable {
         require(msg.value > 0, "No ETH sent");
 
         uint256 newTotal = p.totalRaised + msg.value;
+        uint256 accepted;
+        uint256 excess;
 
         // Jika melebihi target, kembalikan kelebihannya ke supporter
         if (newTotal > p.targetAmount) {
-            uint256 excess = newTotal - p.targetAmount;
-            uint256 accepted = msg.value - excess;
+            excess = newTotal - p.targetAmount;
+            accepted = msg.value - excess;
 
             // hanya terima hingga target
-            p.totalRaised += accepted;
-            contributions[_projectId][msg.sender] += accepted;
+            if (accepted > 0) {
+                p.totalRaised += accepted;
+                contributions[_projectId][msg.sender] += accepted;
+            }
 
-            // refund kelebihan
-            (bool refundSuccess, ) = payable(msg.sender).call{value: excess}("");
-            require(refundSuccess, "Refund failed");
+            // refund kelebihan (jika ada)
+            if (excess > 0) {
+                (bool refundSuccess, ) = payable(msg.sender).call{value: excess}("");
+                require(refundSuccess, "Refund failed");
+            }
         } else {
             // kalau belum sampai target, terima penuh
+            accepted = msg.value;
             p.totalRaised = newTotal;
-            contributions[_projectId][msg.sender] += msg.value;
+            contributions[_projectId][msg.sender] += accepted;
         }
 
-        // mint NFT bukti dukungan
-        rewardNFT.mintSupportNFT(msg.sender, _rewardURI);
+        // mint NFT & update reputasi hanya jika ada accepted > 0
+        if (accepted > 0) {
+            // gunakan rewardURI yang ditetapkan creatornya saat createProject
+            rewardNFT.mintSupportNFT(msg.sender, p.rewardURI);
 
-        // update skor reputasi supporter
-        reputationManager.updateScore(msg.sender, msg.value);
+            // update skor reputasi dengan jumlah yang diterima (accepted)
+            reputationManager.updateScore(msg.sender, accepted);
 
-        emit ProjectSupported(_projectId, msg.sender, msg.value);
+            emit ProjectSupported(_projectId, msg.sender, accepted);
+        } else {
+            // jika accepted == 0, tidak ada perubahan funding; tidak mint, tidak update reputasi
+            emit ProjectSupported(_projectId, msg.sender, 0);
+        }
     }
-
 
     // ------------------------------------------------
     // Pencairan milestone (bertahap)
@@ -175,6 +191,11 @@ contract ProjectFactory is ReentrancyGuard, Ownable {
     {
         Project storage p = projects[_projectId];
         return (p.creator, p.title, p.targetAmount, p.totalRaised, p.allMilestonesReleased);
+    }
+
+    // tambahan: akses rewardURI per project
+    function getProjectRewardURI(uint256 _projectId) external view returns (string memory) {
+        return projects[_projectId].rewardURI;
     }
 
     function getMilestone(uint256 _projectId, uint8 _index)
