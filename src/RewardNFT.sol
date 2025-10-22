@@ -2,9 +2,10 @@
 pragma solidity ^0.8.20;
 
 import "@openzeppelin/contracts/token/ERC721/extensions/ERC721URIStorage.sol";
+import "@openzeppelin/contracts/token/ERC721/extensions/ERC721Enumerable.sol";
 import "@openzeppelin/contracts/access/Ownable.sol";
 
-contract RewardNFT is ERC721URIStorage, Ownable {
+contract RewardNFT is ERC721URIStorage, ERC721Enumerable, Ownable {
     uint256 public nextTokenId;
     mapping(address => bool) public minters; // kontrak yang diizinkan mint
 
@@ -32,7 +33,7 @@ contract RewardNFT is ERC721URIStorage, Ownable {
         address to,
         uint256 tokenId,
         address auth
-    ) internal override returns (address) {
+    ) internal override(ERC721, ERC721Enumerable) returns (address) {
         address from = _ownerOf(tokenId);
 
         // izinkan mint (from == address(0)) dan burn (to == address(0)) saja
@@ -41,5 +42,33 @@ contract RewardNFT is ERC721URIStorage, Ownable {
         }
 
         return super._update(to, tokenId, auth);
+    }
+
+    // Override required untuk mengatasi multiple inheritance
+    function _increaseBalance(address account, uint128 value)
+        internal
+        override(ERC721, ERC721Enumerable)
+    {
+        super._increaseBalance(account, value);
+    }
+
+    // Override tokenURI untuk mengatasi multiple inheritance
+    function tokenURI(uint256 tokenId)
+        public
+        view
+        override(ERC721, ERC721URIStorage)
+        returns (string memory)
+    {
+        return super.tokenURI(tokenId);
+    }
+
+    // Override supportsInterface untuk mengatasi multiple inheritance
+    function supportsInterface(bytes4 interfaceId)
+        public
+        view
+        override(ERC721URIStorage, ERC721Enumerable)
+        returns (bool)
+    {
+        return super.supportsInterface(interfaceId);
     }
 }
