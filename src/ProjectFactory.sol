@@ -15,10 +15,10 @@ contract ProjectFactory is ReentrancyGuard, Ownable {
         uint256 amount;
         bool released;
         bool completed;
-        // Voting
         MilestoneStatus status;
         string proofURI;
         uint256 agreeCount;
+        uint256 disagreeCount; // 🔥 baru: untuk hitung penolakan
         uint256 totalVotes;
         mapping(address => bool) hasVoted;
     }
@@ -43,7 +43,6 @@ contract ProjectFactory is ReentrancyGuard, Ownable {
     mapping(uint256 => Project) private projects;
     mapping(uint256 => mapping(address => uint256)) public contributions;
 
-    // Fee 2.5%
     uint256 public constant FEE_NUMERATOR = 25;
     uint256 public constant FEE_DENOMINATOR = 1025;
     address public feeReceiver;
@@ -57,6 +56,7 @@ contract ProjectFactory is ReentrancyGuard, Ownable {
     event MilestoneProposed(uint256 indexed projectId, uint256 index, string proofURI);
     event MilestoneVoted(uint256 indexed projectId, uint256 index, address voter, bool agree);
     event MilestoneCompleted(uint256 indexed projectId, uint256 index);
+    event MilestoneReset(uint256 indexed projectId, uint256 index); // untuk reset akibat penolakan
     event AllFundsReleased(uint256 indexed projectId);
 
     constructor(address _rewardNFT, address _reputationManager, address _owner)
@@ -68,7 +68,7 @@ contract ProjectFactory is ReentrancyGuard, Ownable {
     }
 
     // ------------------------------------------------
-    // Buat proyek + milestone + rewardURI
+    // Buat proyek
     // ------------------------------------------------
     function createProject(
         string memory _title,
@@ -88,10 +88,8 @@ contract ProjectFactory is ReentrancyGuard, Ownable {
         p.creator = msg.sender;
         p.title = _title;
         p.targetAmount = _targetAmount;
-        p.totalRaised = 0;
-        p.allMilestonesReleased = false;
-        p.milestoneCount = 3;
         p.rewardURI = _rewardURI;
+        p.milestoneCount = 3;
 
         for (uint8 i = 0; i < 3; i++) {
             Milestone storage m = p.milestones[i];
@@ -208,7 +206,7 @@ contract ProjectFactory is ReentrancyGuard, Ownable {
     }
 
     // ------------------------------------------------
-    // Voting milestone selesai
+    // Voting milestone selesai / ditolak
     // ------------------------------------------------
     function voteMilestoneCompletion(uint256 _projectId, uint8 _milestoneIndex, bool _agree) external {
         Project storage p = projects[_projectId];
@@ -221,17 +219,33 @@ contract ProjectFactory is ReentrancyGuard, Ownable {
 
         m.hasVoted[msg.sender] = true;
         m.totalVotes += 1;
+
         if (_agree) {
             m.agreeCount += 1;
+        } else {
+            m.disagreeCount += 1;
         }
 
         emit MilestoneVoted(_projectId, _milestoneIndex, msg.sender, _agree);
 
         uint256 totalSupporters = p.supporters.length;
-        if (m.agreeCount * 100 >= totalSupporters * 50) {
+        uint256 agreePercent = (m.agreeCount * 100) / totalSupporters;
+        uint256 disagreePercent = (m.disagreeCount * 100) / totalSupporters;
+
+        // ✅ jika ≥50% setuju → milestone selesai
+        if (agreePercent >= 50) {
             m.status = MilestoneStatus.Completed;
             m.completed = true;
             emit MilestoneCompleted(_projectId, _milestoneIndex);
+        }
+        // ❌ jika ≥50% menolak → reset ke Pending (creator bisa ajukan ulang)
+        else if (disagreePercent >= 50) {
+            m.status = MilestoneStatus.Pending;
+            m.proofURI = "";
+            m.agreeCount = 0;
+            m.disagreeCount = 0;
+            m.totalVotes = 0;
+            emit MilestoneReset(_projectId, _milestoneIndex);
         }
     }
 
@@ -258,6 +272,7 @@ contract ProjectFactory is ReentrancyGuard, Ownable {
             uint8,
             string memory,
             uint256,
+            uint256,
             uint256
         )
     {
@@ -270,6 +285,7 @@ contract ProjectFactory is ReentrancyGuard, Ownable {
             uint8(m.status),
             m.proofURI,
             m.agreeCount,
+            m.disagreeCount,
             m.totalVotes
         );
     }
