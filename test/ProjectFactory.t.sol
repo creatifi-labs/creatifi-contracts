@@ -44,7 +44,7 @@ contract ProjectFactoryMilestoneTest is Test {
         assertEq(done, false);
 
         // pastikan milestone pertama tersimpan dengan benar
-        (string memory name, uint256 amt, bool released, bool completed) = factory.getMilestone(1, 0);
+        (string memory name, uint256 amt, bool released, bool completed, , , , ) = factory.getMilestone(1, 0);
         assertEq(name, "Pra-Produksi");
         assertEq(amt, 1 ether);
         assertEq(released, false);
@@ -103,21 +103,27 @@ contract ProjectFactoryMilestoneTest is Test {
         uint256 afterBalance = creator.balance;
         assertEq(afterBalance - beforeBalance, 1 ether);
 
-        // mark milestone 0 selesai
+        // now simulate completion via proposal + voting (since markMilestoneComplete removed)
         vm.prank(creator);
-        factory.markMilestoneComplete(1, 0);
+        factory.proposeMilestoneCompletion(1, 0, "ipfs://proof0");
 
-        // milestone 1 bisa dicairkan setelah mark complete
+        vm.prank(supporter);
+        factory.voteMilestoneCompletion(1, 0, true);
+
+        // milestone 1 can be released after previous completed by vote
         beforeBalance = creator.balance;
         vm.prank(creator);
         factory.releaseMilestone(1, 1);
         afterBalance = creator.balance;
         assertEq(afterBalance - beforeBalance, 2 ether);
 
-        // milestone terakhir
+        // propose + vote milestone 1 completion
         vm.prank(creator);
-        factory.markMilestoneComplete(1, 1);
-        
+        factory.proposeMilestoneCompletion(1, 1, "ipfs://proof1");
+        vm.prank(supporter);
+        factory.voteMilestoneCompletion(1, 1, true);
+
+        // release final milestone
         beforeBalance = creator.balance;
         vm.prank(creator);
         factory.releaseMilestone(1, 2);
@@ -277,5 +283,88 @@ contract ProjectFactoryMilestoneTest is Test {
         vm.expectRevert("Only creator");
         vm.prank(supporter);
         factory.releaseMilestone(1, 0);
+    }
+
+    // ------------------------------------------------
+    // ✅ TEST: Voting milestone oleh supporter
+    // ------------------------------------------------
+    function testMilestoneVotingFlow() public {
+        // 1) Buat proyek
+        string[3] memory names = ["Pra", "Produksi", "Pasca"];
+        uint256[3] memory amounts = [uint256(1 ether), uint256(1 ether), uint256(1 ether)];
+        string memory rewardURI = "ipfs://QmVoteProof";
+
+        vm.prank(creator);
+        factory.createProject("Film Voting", 3 ether, names, amounts, rewardURI);
+
+        // 2) Dua supporter biayai proyek sampai penuh
+        address supporter2 = address(0x4);
+        vm.deal(supporter, 3 ether);
+        vm.deal(supporter2, 3 ether);
+
+        vm.prank(supporter);
+        factory.supportProject{value: 1.5 ether}(1);
+        vm.prank(supporter2);
+        factory.supportProject{value: 1.5 ether}(1);
+
+        // 3) Creator release milestone 0
+        vm.prank(creator);
+        factory.releaseMilestone(1, 0);
+
+        // 4) Creator ajukan proposal selesai milestone 0
+        vm.prank(creator);
+        factory.proposeMilestoneCompletion(1, 0, "ipfs://QmProof0");
+
+        // 5) Cek status milestone berubah ke Proposed
+        (, , , , uint8 statusBefore, , , ) = factory.getMilestone(1, 0);
+        assertEq(uint8(statusBefore), uint8(ProjectFactory.MilestoneStatus.Proposed));
+
+        // 6) Supporter 1 vote setuju
+        vm.prank(supporter);
+        factory.voteMilestoneCompletion(1, 0, true);
+
+        // 7) Supporter 2 juga vote setuju
+        vm.prank(supporter2);
+        factory.voteMilestoneCompletion(1, 0, true);
+
+        // 8) Setelah >50% setuju, milestone otomatis completed
+        (, , , bool completed, uint8 statusAfter, string memory proofURI, uint256 agreeCount, uint256 totalVotes)
+            = factory.getMilestone(1, 0);
+
+        assertEq(statusAfter, uint8(ProjectFactory.MilestoneStatus.Completed));
+        assertEq(completed, true);
+        assertEq(agreeCount, 2);
+        assertEq(totalVotes, 2);
+        assertEq(proofURI, "ipfs://QmProof0");
+    }
+
+    // ------------------------------------------------
+    // ❌ TEST: Supporter tidak bisa vote dua kali
+    // ------------------------------------------------
+    function testCannotVoteTwice() public {
+        string[3] memory names = ["Pra", "Produksi", "Pasca"];
+        uint256[3] memory amounts = [uint256(1 ether), uint256(1 ether), uint256(1 ether)];
+        string memory rewardURI = "ipfs://QmDoubleVote";
+
+        vm.prank(creator);
+        factory.createProject("Film DoubleVote", 3 ether, names, amounts, rewardURI);
+
+        vm.deal(supporter, 3 ether);
+        vm.prank(supporter);
+        factory.supportProject{value: 3 ether}(1);
+
+        vm.prank(creator);
+        factory.releaseMilestone(1, 0);
+        vm.prank(creator);
+        factory.proposeMilestoneCompletion(1, 0, "ipfs://QmProof");
+
+        // supporter vote sekali
+        vm.prank(supporter);
+        factory.voteMilestoneCompletion(1, 0, true);
+
+        // vote lagi harus gagal
+        vm.expectRevert("Already voted");
+        vm.prank(supporter);
+        factory.voteMilestoneCompletion(1, 0, false);
     }
 }

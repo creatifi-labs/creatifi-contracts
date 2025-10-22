@@ -8,11 +8,19 @@ import "./RewardNFT.sol";
 import "./ReputationManager.sol";
 
 contract ProjectFactory is ReentrancyGuard, Ownable {
+    enum MilestoneStatus { Pending, Proposed, Completed }
+
     struct Milestone {
         string name;
         uint256 amount;
         bool released;
         bool completed;
+        // Voting
+        MilestoneStatus status;
+        string proofURI;
+        uint256 agreeCount;
+        uint256 totalVotes;
+        mapping(address => bool) hasVoted;
     }
 
     struct Project {
@@ -21,9 +29,11 @@ contract ProjectFactory is ReentrancyGuard, Ownable {
         uint256 targetAmount;
         uint256 totalRaised;
         bool allMilestonesReleased;
-        string rewardURI; // reward URI standar per proyek
+        string rewardURI;
         mapping(uint256 => Milestone) milestones;
         uint8 milestoneCount;
+        address[] supporters;
+        mapping(address => bool) isSupporter;
     }
 
     RewardNFT public rewardNFT;
@@ -33,16 +43,19 @@ contract ProjectFactory is ReentrancyGuard, Ownable {
     mapping(uint256 => Project) private projects;
     mapping(uint256 => mapping(address => uint256)) public contributions;
 
-    // Fee 2.5% dari total 102.5
-    uint256 public constant FEE_NUMERATOR = 25; // 25 : 1025 ≈ 2.439%
+    // Fee 2.5%
+    uint256 public constant FEE_NUMERATOR = 25;
     uint256 public constant FEE_DENOMINATOR = 1025;
     address public feeReceiver;
 
+    // EVENTS
     event ProjectCreated(uint256 indexed projectId, address indexed creator, string title, uint256 targetAmount);
     event MilestoneCreated(uint256 indexed projectId, uint256 index, string name, uint256 amount);
     event ProjectSupported(uint256 indexed projectId, address indexed supporter, uint256 acceptedAmount);
     event FeePaid(address indexed supporter, uint256 feeAmount);
     event MilestoneReleased(uint256 indexed projectId, uint256 index, uint256 amount);
+    event MilestoneProposed(uint256 indexed projectId, uint256 index, string proofURI);
+    event MilestoneVoted(uint256 indexed projectId, uint256 index, address voter, bool agree);
     event MilestoneCompleted(uint256 indexed projectId, uint256 index);
     event AllFundsReleased(uint256 indexed projectId);
 
@@ -51,11 +64,11 @@ contract ProjectFactory is ReentrancyGuard, Ownable {
     {
         rewardNFT = RewardNFT(_rewardNFT);
         reputationManager = ReputationManager(_reputationManager);
-        feeReceiver = _owner; // owner platform menerima fee
+        feeReceiver = _owner;
     }
 
     // ------------------------------------------------
-    // Buat proyek + milestone + rewardURI (standar per proyek)
+    // Buat proyek + milestone + rewardURI
     // ------------------------------------------------
     function createProject(
         string memory _title,
@@ -81,12 +94,10 @@ contract ProjectFactory is ReentrancyGuard, Ownable {
         p.rewardURI = _rewardURI;
 
         for (uint8 i = 0; i < 3; i++) {
-            p.milestones[i] = Milestone({
-                name: _milestoneNames[i],
-                amount: _milestoneAmounts[i],
-                released: false,
-                completed: false
-            });
+            Milestone storage m = p.milestones[i];
+            m.name = _milestoneNames[i];
+            m.amount = _milestoneAmounts[i];
+            m.status = MilestoneStatus.Pending;
             emit MilestoneCreated(projectCount, i, _milestoneNames[i], _milestoneAmounts[i]);
         }
 
@@ -94,7 +105,7 @@ contract ProjectFactory is ReentrancyGuard, Ownable {
     }
 
     // ------------------------------------------------
-    // Support project (supporter bayar total 102.5 -> 100 ke proyek, 2.5 fee)
+    // Support project
     // ------------------------------------------------
     function supportProject(uint256 _projectId)
         external
@@ -107,11 +118,9 @@ contract ProjectFactory is ReentrancyGuard, Ownable {
         require(msg.value > 0, "No ETH sent");
         require(feeReceiver != address(0), "Fee receiver not set");
 
-        // Hitung fee dan nilai bersih
         uint256 fee = (msg.value * FEE_NUMERATOR) / FEE_DENOMINATOR;
         uint256 netAmount = msg.value - fee;
 
-        // Transfer fee ke platform
         (bool feeSent, ) = payable(feeReceiver).call{value: fee}("");
         require(feeSent, "Fee transfer failed");
         emit FeePaid(msg.sender, fee);
@@ -123,12 +132,10 @@ contract ProjectFactory is ReentrancyGuard, Ownable {
         if (newTotal > p.targetAmount) {
             excess = newTotal - p.targetAmount;
             accepted = netAmount - excess;
-
             if (accepted > 0) {
                 p.totalRaised += accepted;
                 contributions[_projectId][msg.sender] += accepted;
             }
-
             if (excess > 0) {
                 (bool refundSuccess, ) = payable(msg.sender).call{value: excess}("");
                 require(refundSuccess, "Refund failed");
@@ -137,6 +144,11 @@ contract ProjectFactory is ReentrancyGuard, Ownable {
             accepted = netAmount;
             p.totalRaised = newTotal;
             contributions[_projectId][msg.sender] += accepted;
+        }
+
+        if (!p.isSupporter[msg.sender]) {
+            p.supporters.push(msg.sender);
+            p.isSupporter[msg.sender] = true;
         }
 
         if (accepted > 0) {
@@ -169,28 +181,62 @@ contract ProjectFactory is ReentrancyGuard, Ownable {
 
         emit MilestoneReleased(_projectId, _milestoneIndex, m.amount);
 
-        if (_milestoneIndex == 2) {
+        if (_milestoneIndex == p.milestoneCount - 1) {
             p.allMilestonesReleased = true;
             emit AllFundsReleased(_projectId);
         }
     }
 
     // ------------------------------------------------
-    // Mark milestone complete
+    // Proposal milestone selesai
     // ------------------------------------------------
-    function markMilestoneComplete(uint256 _projectId, uint8 _milestoneIndex) external {
+    function proposeMilestoneCompletion(uint256 _projectId, uint8 _milestoneIndex, string memory _proofURI) external {
         Project storage p = projects[_projectId];
         require(msg.sender == p.creator, "Only creator");
         require(_milestoneIndex < p.milestoneCount, "Invalid milestone");
-        require(p.milestones[_milestoneIndex].released, "Milestone not yet released");
-        require(!p.milestones[_milestoneIndex].completed, "Already marked complete");
+        require(p.totalRaised >= p.targetAmount, "Project not fully funded");
 
-        p.milestones[_milestoneIndex].completed = true;
-        emit MilestoneCompleted(_projectId, _milestoneIndex);
+        Milestone storage m = p.milestones[_milestoneIndex];
+        require(m.released, "Milestone not released");
+        require(!m.completed, "Already completed");
+        require(m.status == MilestoneStatus.Pending, "Already proposed");
+
+        m.status = MilestoneStatus.Proposed;
+        m.proofURI = _proofURI;
+
+        emit MilestoneProposed(_projectId, _milestoneIndex, _proofURI);
     }
 
     // ------------------------------------------------
-    // View helper
+    // Voting milestone selesai
+    // ------------------------------------------------
+    function voteMilestoneCompletion(uint256 _projectId, uint8 _milestoneIndex, bool _agree) external {
+        Project storage p = projects[_projectId];
+        require(p.isSupporter[msg.sender], "Not a supporter");
+        require(_milestoneIndex < p.milestoneCount, "Invalid milestone");
+
+        Milestone storage m = p.milestones[_milestoneIndex];
+        require(m.status == MilestoneStatus.Proposed, "Not in voting phase");
+        require(!m.hasVoted[msg.sender], "Already voted");
+
+        m.hasVoted[msg.sender] = true;
+        m.totalVotes += 1;
+        if (_agree) {
+            m.agreeCount += 1;
+        }
+
+        emit MilestoneVoted(_projectId, _milestoneIndex, msg.sender, _agree);
+
+        uint256 totalSupporters = p.supporters.length;
+        if (m.agreeCount * 100 >= totalSupporters * 50) {
+            m.status = MilestoneStatus.Completed;
+            m.completed = true;
+            emit MilestoneCompleted(_projectId, _milestoneIndex);
+        }
+    }
+
+    // ------------------------------------------------
+    // GETTER
     // ------------------------------------------------
     function getProject(uint256 _projectId)
         external
@@ -201,16 +247,34 @@ contract ProjectFactory is ReentrancyGuard, Ownable {
         return (p.creator, p.title, p.targetAmount, p.totalRaised, p.allMilestonesReleased);
     }
 
-    function getProjectRewardURI(uint256 _projectId) external view returns (string memory) {
-        return projects[_projectId].rewardURI;
-    }
-
     function getMilestone(uint256 _projectId, uint8 _index)
         external
         view
-        returns (string memory, uint256, bool, bool)
+        returns (
+            string memory,
+            uint256,
+            bool,
+            bool,
+            uint8,
+            string memory,
+            uint256,
+            uint256
+        )
     {
         Milestone storage m = projects[_projectId].milestones[_index];
-        return (m.name, m.amount, m.released, m.completed);
+        return (
+            m.name,
+            m.amount,
+            m.released,
+            m.completed,
+            uint8(m.status),
+            m.proofURI,
+            m.agreeCount,
+            m.totalVotes
+        );
+    }
+
+    function getProjectRewardURI(uint256 _projectId) external view returns (string memory) {
+        return projects[_projectId].rewardURI;
     }
 }
