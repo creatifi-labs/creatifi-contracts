@@ -18,8 +18,10 @@ contract ProjectFactory is ReentrancyGuard, Ownable {
         MilestoneStatus status;
         string proofURI;
         uint256 agreeCount;
-        uint256 disagreeCount; // 🔥 baru: untuk hitung penolakan
+        uint256 disagreeCount;
         uint256 totalVotes;
+        uint256 voteDeadline; // deadline voting (timestamp)
+        bool finalized;       // apakah finalize sudah dilakukan
         mapping(address => bool) hasVoted;
     }
 
@@ -43,9 +45,13 @@ contract ProjectFactory is ReentrancyGuard, Ownable {
     mapping(uint256 => Project) private projects;
     mapping(uint256 => mapping(address => uint256)) public contributions;
 
+    // Fee 2.5%
     uint256 public constant FEE_NUMERATOR = 25;
     uint256 public constant FEE_DENOMINATOR = 1025;
     address public feeReceiver;
+
+    // Voting period
+    uint256 public constant VOTING_PERIOD = 5 days;
 
     // EVENTS
     event ProjectCreated(uint256 indexed projectId, address indexed creator, string title, uint256 targetAmount);
@@ -53,22 +59,28 @@ contract ProjectFactory is ReentrancyGuard, Ownable {
     event ProjectSupported(uint256 indexed projectId, address indexed supporter, uint256 acceptedAmount);
     event FeePaid(address indexed supporter, uint256 feeAmount);
     event MilestoneReleased(uint256 indexed projectId, uint256 index, uint256 amount);
-    event MilestoneProposed(uint256 indexed projectId, uint256 index, string proofURI);
+    event MilestoneProposed(uint256 indexed projectId, uint256 index, string proofURI, uint256 deadline);
     event MilestoneVoted(uint256 indexed projectId, uint256 index, address voter, bool agree);
     event MilestoneCompleted(uint256 indexed projectId, uint256 index);
-    event MilestoneReset(uint256 indexed projectId, uint256 index); // untuk reset akibat penolakan
+    event MilestoneReset(uint256 indexed projectId, uint256 index);
+    event MilestoneFinalized(uint256 indexed projectId, uint256 index, bool passed);
     event AllFundsReleased(uint256 indexed projectId);
 
     constructor(address _rewardNFT, address _reputationManager, address _owner)
         Ownable(_owner)
     {
         rewardNFT = RewardNFT(_rewardNFT);
-        reputationManager = ReputationManager(_reputationManager);
+        reputationManager = ReputationManager(_reputation_managerOrReplace(_reputationManager));
         feeReceiver = _owner;
     }
 
+    // Helper to silence potential unused variable name in some setups (keeps code clear)
+    function _reputation_managerOrReplace(address _addr) internal pure returns (address) {
+        return _addr;
+    }
+
     // ------------------------------------------------
-    // Buat proyek
+    // Buat proyek + milestone + rewardURI
     // ------------------------------------------------
     function createProject(
         string memory _title,
@@ -88,6 +100,8 @@ contract ProjectFactory is ReentrancyGuard, Ownable {
         p.creator = msg.sender;
         p.title = _title;
         p.targetAmount = _targetAmount;
+        p.totalRaised = 0;
+        p.allMilestonesReleased = false;
         p.rewardURI = _rewardURI;
         p.milestoneCount = 3;
 
@@ -96,6 +110,10 @@ contract ProjectFactory is ReentrancyGuard, Ownable {
             m.name = _milestoneNames[i];
             m.amount = _milestoneAmounts[i];
             m.status = MilestoneStatus.Pending;
+            m.released = false;
+            m.completed = false;
+            m.voteDeadline = 0;
+            m.finalized = false;
             emit MilestoneCreated(projectCount, i, _milestoneNames[i], _milestoneAmounts[i]);
         }
 
@@ -151,6 +169,7 @@ contract ProjectFactory is ReentrancyGuard, Ownable {
 
         if (accepted > 0) {
             rewardNFT.mintSupportNFT(msg.sender, p.rewardURI);
+            // note: match your ReputationManager signature
             reputationManager.updateScore(msg.sender, _projectId, accepted);
             emit ProjectSupported(_projectId, msg.sender, accepted);
         } else {
@@ -159,7 +178,7 @@ contract ProjectFactory is ReentrancyGuard, Ownable {
     }
 
     // ------------------------------------------------
-    // Release milestone
+    // Release milestone (transfer amount ke creator)
     // ------------------------------------------------
     function releaseMilestone(uint256 _projectId, uint8 _milestoneIndex) external nonReentrant {
         Project storage p = projects[_projectId];
@@ -186,7 +205,7 @@ contract ProjectFactory is ReentrancyGuard, Ownable {
     }
 
     // ------------------------------------------------
-    // Proposal milestone selesai
+    // Proposal milestone selesai -> mulai voting window
     // ------------------------------------------------
     function proposeMilestoneCompletion(uint256 _projectId, uint8 _milestoneIndex, string memory _proofURI) external {
         Project storage p = projects[_projectId];
@@ -199,14 +218,19 @@ contract ProjectFactory is ReentrancyGuard, Ownable {
         require(!m.completed, "Already completed");
         require(m.status == MilestoneStatus.Pending, "Already proposed");
 
+        // reset any leftover votes (safe guard)
+        _clearVotes(p, _milestoneIndex);
+
         m.status = MilestoneStatus.Proposed;
         m.proofURI = _proofURI;
+        m.voteDeadline = block.timestamp + VOTING_PERIOD;
+        m.finalized = false;
 
-        emit MilestoneProposed(_projectId, _milestoneIndex, _proofURI);
+        emit MilestoneProposed(_projectId, _milestoneIndex, _proofURI, m.voteDeadline);
     }
 
     // ------------------------------------------------
-    // Voting milestone selesai / ditolak
+    // Voting selama voting window
     // ------------------------------------------------
     function voteMilestoneCompletion(uint256 _projectId, uint8 _milestoneIndex, bool _agree) external {
         Project storage p = projects[_projectId];
@@ -215,7 +239,9 @@ contract ProjectFactory is ReentrancyGuard, Ownable {
 
         Milestone storage m = p.milestones[_milestoneIndex];
         require(m.status == MilestoneStatus.Proposed, "Not in voting phase");
+        require(block.timestamp <= m.voteDeadline, "Voting period ended");
         require(!m.hasVoted[msg.sender], "Already voted");
+        require(!m.finalized, "Voting finalized");
 
         m.hasVoted[msg.sender] = true;
         m.totalVotes += 1;
@@ -228,25 +254,115 @@ contract ProjectFactory is ReentrancyGuard, Ownable {
 
         emit MilestoneVoted(_projectId, _milestoneIndex, msg.sender, _agree);
 
+        // quick check for early-majority (optional)
         uint256 totalSupporters = p.supporters.length;
-        uint256 agreePercent = (m.agreeCount * 100) / totalSupporters;
-        uint256 disagreePercent = (m.disagreeCount * 100) / totalSupporters;
+        if (totalSupporters > 0) {
+            uint256 agreePercent = (m.agreeCount * 100) / totalSupporters;
+            uint256 disagreePercent = (m.disagreeCount * 100) / totalSupporters;
 
-        // ✅ jika ≥50% setuju → milestone selesai
-        if (agreePercent >= 50) {
+            if (agreePercent >= 50) {
+                // immediate pass
+                m.status = MilestoneStatus.Completed;
+                m.completed = true;
+                m.finalized = true;
+                emit MilestoneCompleted(_projectId, _milestoneIndex);
+                emit MilestoneFinalized(_projectId, _milestoneIndex, true);
+            } else if (disagreePercent >= 50) {
+                // immediate reject -> reset
+                _resetMilestoneAfterReject(p, _milestoneIndex);
+                emit MilestoneFinalized(_projectId, _milestoneIndex, false);
+            }
+        }
+    }
+
+    // ------------------------------------------------
+    // Finalize voting after deadline (anyone can call)
+    // ------------------------------------------------
+    function finalizeMilestoneVote(uint256 _projectId, uint8 _milestoneIndex) external {
+        Project storage p = projects[_projectId];
+        require(_milestoneIndex < p.milestoneCount, "Invalid milestone");
+
+        Milestone storage m = p.milestones[_milestoneIndex];
+        require(m.status == MilestoneStatus.Proposed, "Not in voting phase");
+        require(block.timestamp >= m.voteDeadline, "Voting still active");
+        require(!m.finalized, "Already finalized");
+
+        uint256 totalSupporters = p.supporters.length;
+
+        m.finalized = true;
+
+        if (m.totalVotes == 0) {
+            // no votes -> reset
+            _resetMilestoneAfterReject(p, _milestoneIndex);
+            emit MilestoneFinalized(_projectId, _milestoneIndex, false);
+            return;
+        }
+
+        // majority check
+        if (m.agreeCount * 100 > totalSupporters * 50) {
+            // Mayoritas setuju
             m.status = MilestoneStatus.Completed;
             m.completed = true;
             emit MilestoneCompleted(_projectId, _milestoneIndex);
+            emit MilestoneFinalized(_projectId, _milestoneIndex, true);
+        } 
+        else if (m.agreeCount * 100 == m.disagreeCount * 100) {
+            // Seri --> reset
+            _resetMilestoneAfterReject(p, _milestoneIndex);
+            emit MilestoneFinalized(_projectId, _milestoneIndex, false);
+        } 
+        else {
+            // Lebih banyak yang menolak --> reset
+            _resetMilestoneAfterReject(p, _milestoneIndex);
+            emit MilestoneFinalized(_projectId, _milestoneIndex, false);
         }
-        // ❌ jika ≥50% menolak → reset ke Pending (creator bisa ajukan ulang)
-        else if (disagreePercent >= 50) {
-            m.status = MilestoneStatus.Pending;
-            m.proofURI = "";
-            m.agreeCount = 0;
-            m.disagreeCount = 0;
-            m.totalVotes = 0;
-            emit MilestoneReset(_projectId, _milestoneIndex);
+    }
+
+    // internal helper: reset milestone votes and proof, clear hasVoted
+    function _resetMilestoneAfterReject(Project storage p, uint8 _milestoneIndex) internal {
+        Milestone storage m = p.milestones[_milestoneIndex];
+
+        // clear vote markers for each supporter (gas-costly if supporters array large)
+        for (uint256 i = 0; i < p.supporters.length; i++) {
+            address voter = p.supporters[i];
+            if (m.hasVoted[voter]) {
+                m.hasVoted[voter] = false;
+            }
         }
+
+        m.status = MilestoneStatus.Pending;
+        m.proofURI = "";
+        m.agreeCount = 0;
+        m.disagreeCount = 0;
+        m.totalVotes = 0;
+        m.voteDeadline = 0;
+        m.finalized = false;
+        m.completed = false;
+
+        emit MilestoneReset(projectCount, _milestoneIndex);
+    }
+
+    // internal helper: clear vote counters & hasVoted (used before a fresh proposal)
+    function _clearVotes(Project storage p, uint8 _milestoneIndex) internal {
+        Milestone storage m = p.milestones[_milestoneIndex];
+        if (m.totalVotes == 0 && m.agreeCount == 0 && m.disagreeCount == 0) {
+            m.voteDeadline = 0;
+            m.finalized = false;
+            return;
+        }
+
+        for (uint256 i = 0; i < p.supporters.length; i++) {
+            address voter = p.supporters[i];
+            if (m.hasVoted[voter]) {
+                m.hasVoted[voter] = false;
+            }
+        }
+        m.agreeCount = 0;
+        m.disagreeCount = 0;
+        m.totalVotes = 0;
+        m.voteDeadline = 0;
+        m.finalized = false;
+        m.proofURI = "";
     }
 
     // ------------------------------------------------
@@ -261,6 +377,7 @@ contract ProjectFactory is ReentrancyGuard, Ownable {
         return (p.creator, p.title, p.targetAmount, p.totalRaised, p.allMilestonesReleased);
     }
 
+    // now returns extra fields voteDeadline and finalized
     function getMilestone(uint256 _projectId, uint8 _index)
         external
         view
@@ -273,7 +390,9 @@ contract ProjectFactory is ReentrancyGuard, Ownable {
             string memory,
             uint256,
             uint256,
-            uint256
+            uint256,
+            uint256,
+            bool
         )
     {
         Milestone storage m = projects[_projectId].milestones[_index];
@@ -286,7 +405,9 @@ contract ProjectFactory is ReentrancyGuard, Ownable {
             m.proofURI,
             m.agreeCount,
             m.disagreeCount,
-            m.totalVotes
+            m.totalVotes,
+            m.voteDeadline,
+            m.finalized
         );
     }
 

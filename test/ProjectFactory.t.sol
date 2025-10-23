@@ -44,7 +44,7 @@ contract ProjectFactoryMilestoneTest is Test {
         assertEq(done, false);
 
         // pastikan milestone pertama tersimpan dengan benar
-        (string memory name, uint256 amt, bool released, bool completed, uint8 status, , , , ) 
+        (string memory name, uint256 amt, bool released, bool completed, uint8 status, , , , , , ) 
             = factory.getMilestone(1, 0);
         assertEq(name, "Pra-Produksi");
         assertEq(amt, 1 ether);
@@ -193,7 +193,7 @@ contract ProjectFactoryMilestoneTest is Test {
         vm.prank(supporter2);
         factory.voteMilestoneCompletion(1, 0, true);
 
-        (, , , bool completed, uint8 status, , uint256 agreeCount, uint256 disagreeCount, ) 
+        (, , , bool completed, uint8 status, , uint256 agreeCount, uint256 disagreeCount, , , ) 
             = factory.getMilestone(1, 0);
 
         assertEq(status, uint8(ProjectFactory.MilestoneStatus.Completed));
@@ -233,7 +233,7 @@ contract ProjectFactoryMilestoneTest is Test {
         vm.prank(supporter2);
         factory.voteMilestoneCompletion(1, 0, false);
 
-        (, , , bool completed, uint8 status, string memory proofURI, uint256 agreeCount, uint256 disagreeCount, uint256 totalVotes) 
+        (, , , bool completed, uint8 status, string memory proofURI, uint256 agreeCount, uint256 disagreeCount, uint256 totalVotes, , ) 
             = factory.getMilestone(1, 0);
 
         assertEq(status, uint8(ProjectFactory.MilestoneStatus.Pending));
@@ -279,7 +279,7 @@ contract ProjectFactoryMilestoneTest is Test {
         vm.prank(creator);
         factory.proposeMilestoneCompletion(1, 0, "ipfs://goodproof");
 
-        (, , , , uint8 status, string memory proofURI, , , ) = factory.getMilestone(1, 0);
+        (, , , , uint8 status, string memory proofURI, , , , , ) = factory.getMilestone(1, 0);
         assertEq(status, uint8(ProjectFactory.MilestoneStatus.Proposed));
         assertEq(proofURI, "ipfs://goodproof");
 
@@ -289,7 +289,7 @@ contract ProjectFactoryMilestoneTest is Test {
         vm.prank(supporter2);
         factory.voteMilestoneCompletion(1, 0, true);
 
-        (, , , bool completed, , , , , ) = factory.getMilestone(1, 0);
+        (, , , bool completed, , , , , , , ) = factory.getMilestone(1, 0);
         assertEq(completed, true);
     }
 
@@ -316,5 +316,260 @@ contract ProjectFactoryMilestoneTest is Test {
         vm.expectRevert("Already voted");
         vm.prank(supporter);
         factory.voteMilestoneCompletion(1, 0, false);
+    }
+
+    // ================================================
+    // VOTING TIMER TESTS (NEW)
+    // ================================================
+
+    // ------------------------------------------------
+    // Test: Cannot finalize before deadline
+    // ------------------------------------------------
+    function testCannotFinalizeBeforeDeadline() public {
+        string[3] memory names = ["A", "B", "C"];
+        uint256[3] memory amounts = [uint256(2 ether), uint256(2 ether), uint256(2 ether)];
+        string memory rewardURI = "ipfs://QmTimer";
+
+        vm.prank(creator);
+        factory.createProject("Film Timer", 6 ether, names, amounts, rewardURI);
+
+        address supporter2 = address(0x4);
+        address supporter3 = address(0x5);
+        vm.deal(supporter, 5 ether);
+        vm.deal(supporter2, 5 ether);
+        vm.deal(supporter3, 5 ether);
+
+        vm.prank(supporter);
+        factory.supportProject{value: 2 ether}(1);
+        vm.prank(supporter2);
+        factory.supportProject{value: 2 ether}(1);
+        vm.prank(supporter3);
+        factory.supportProject{value: 2 ether}(1);
+
+        vm.prank(creator);
+        factory.releaseMilestone(1, 0);
+        vm.prank(creator);
+        factory.proposeMilestoneCompletion(1, 0, "ipfs://proof");
+
+        // Only 1 vote (not majority yet)
+        vm.prank(supporter);
+        factory.voteMilestoneCompletion(1, 0, true);
+
+        // Try to finalize before deadline (should revert)
+        vm.expectRevert("Voting still active");
+        factory.finalizeMilestoneVote(1, 0);
+    }
+
+    // ------------------------------------------------
+    // Test: Finalize with majority approval after deadline
+    // ------------------------------------------------
+    function testFinalizeWithMajorityApprovalAfterDeadline() public {
+        string[3] memory names = ["A", "B", "C"];
+        uint256[3] memory amounts = [uint256(2 ether), uint256(2 ether), uint256(2 ether)];
+        string memory rewardURI = "ipfs://QmApproval";
+
+        vm.prank(creator);
+        factory.createProject("Film Approval", 6 ether, names, amounts, rewardURI);
+
+        address supporter2 = address(0x4);
+        address supporter3 = address(0x5);
+        vm.deal(supporter, 5 ether);
+        vm.deal(supporter2, 5 ether);
+        vm.deal(supporter3, 5 ether);
+
+        vm.prank(supporter);
+        factory.supportProject{value: 2 ether}(1);
+        vm.prank(supporter2);
+        factory.supportProject{value: 2 ether}(1);
+        vm.prank(supporter3);
+        factory.supportProject{value: 2 ether}(1);
+
+        vm.prank(creator);
+        factory.releaseMilestone(1, 0);
+        vm.prank(creator);
+        factory.proposeMilestoneCompletion(1, 0, "ipfs://proof");
+
+        // 2 out of 3 vote agree (majority but not immediate 50%+ of total supporters)
+        vm.prank(supporter);
+        factory.voteMilestoneCompletion(1, 0, true);
+        vm.prank(supporter2);
+        factory.voteMilestoneCompletion(1, 0, true);
+
+        // Fast forward 5 days + 1 second
+        vm.warp(block.timestamp + 5 days + 1);
+
+        // Anyone can finalize
+        factory.finalizeMilestoneVote(1, 0);
+
+        (, , , bool completed, uint8 status, , uint256 agreeCount, , , , bool finalized) 
+            = factory.getMilestone(1, 0);
+
+        assertEq(status, uint8(ProjectFactory.MilestoneStatus.Completed));
+        assertEq(completed, true);
+        assertEq(agreeCount, 2);
+        assertEq(finalized, true);
+    }
+
+    // ------------------------------------------------
+    // Test: Finalize with rejection after deadline
+    // ------------------------------------------------
+    function testFinalizeWithRejectionAfterDeadline() public {
+        string[3] memory names = ["A", "B", "C"];
+        uint256[3] memory amounts = [uint256(2 ether), uint256(2 ether), uint256(2 ether)];
+        string memory rewardURI = "ipfs://QmReject";
+
+        vm.prank(creator);
+        factory.createProject("Film Reject Timer", 6 ether, names, amounts, rewardURI);
+
+        address supporter2 = address(0x4);
+        address supporter3 = address(0x5);
+        vm.deal(supporter, 5 ether);
+        vm.deal(supporter2, 5 ether);
+        vm.deal(supporter3, 5 ether);
+
+        vm.prank(supporter);
+        factory.supportProject{value: 2 ether}(1);
+        vm.prank(supporter2);
+        factory.supportProject{value: 2 ether}(1);
+        vm.prank(supporter3);
+        factory.supportProject{value: 2 ether}(1);
+
+        vm.prank(creator);
+        factory.releaseMilestone(1, 0);
+        vm.prank(creator);
+        factory.proposeMilestoneCompletion(1, 0, "ipfs://badproof");
+
+        // 1 agree, 2 disagree
+        vm.prank(supporter);
+        factory.voteMilestoneCompletion(1, 0, true);
+        vm.prank(supporter2);
+        factory.voteMilestoneCompletion(1, 0, false);
+        vm.prank(supporter3);
+        factory.voteMilestoneCompletion(1, 0, false);
+
+        // Fast forward past deadline
+        vm.warp(block.timestamp + 5 days + 1);
+
+        // Finalize -> should reset milestone
+        factory.finalizeMilestoneVote(1, 0);
+
+        (, , , bool completed, uint8 status, string memory proofURI, uint256 agreeCount, uint256 disagreeCount, uint256 totalVotes, , bool finalized) 
+            = factory.getMilestone(1, 0);
+
+        assertEq(status, uint8(ProjectFactory.MilestoneStatus.Pending));
+        assertEq(completed, false);
+        assertEq(keccak256(bytes(proofURI)), keccak256(bytes("")));
+        assertEq(agreeCount, 0);
+        assertEq(disagreeCount, 0);
+        assertEq(totalVotes, 0);
+        assertEq(finalized, false); // reset makes finalized false again
+    }
+
+    // ------------------------------------------------
+    // Test: Finalize with no votes -> reset
+    // ------------------------------------------------
+    function testFinalizeWithNoVotes() public {
+        string[3] memory names = ["A", "B", "C"];
+        uint256[3] memory amounts = [uint256(2 ether), uint256(2 ether), uint256(2 ether)];
+        string memory rewardURI = "ipfs://QmNoVote";
+
+        vm.prank(creator);
+        factory.createProject("Film No Vote", 6 ether, names, amounts, rewardURI);
+
+        address supporter2 = address(0x4);
+        vm.deal(supporter, 5 ether);
+        vm.deal(supporter2, 5 ether);
+
+        vm.prank(supporter);
+        factory.supportProject{value: 3 ether}(1);
+        vm.prank(supporter2);
+        factory.supportProject{value: 3 ether}(1);
+
+        vm.prank(creator);
+        factory.releaseMilestone(1, 0);
+        vm.prank(creator);
+        factory.proposeMilestoneCompletion(1, 0, "ipfs://proof");
+
+        // No one votes
+        // Fast forward past deadline
+        vm.warp(block.timestamp + 5 days + 1);
+
+        // Finalize -> should reset due to no votes
+        factory.finalizeMilestoneVote(1, 0);
+
+        (, , , bool completed, uint8 status, , , , uint256 totalVotes, , ) 
+            = factory.getMilestone(1, 0);
+
+        assertEq(status, uint8(ProjectFactory.MilestoneStatus.Pending));
+        assertEq(completed, false);
+        assertEq(totalVotes, 0);
+    }
+
+    // ------------------------------------------------
+    // Test: Cannot finalize twice
+    // ------------------------------------------------
+    function testCannotFinalizeTwice() public {
+        string[3] memory names = ["A", "B", "C"];
+        uint256[3] memory amounts = [uint256(2 ether), uint256(2 ether), uint256(2 ether)];
+        string memory rewardURI = "ipfs://QmDouble";
+
+        vm.prank(creator);
+        factory.createProject("Film Double", 6 ether, names, amounts, rewardURI);
+
+        address supporter2 = address(0x4);
+        vm.deal(supporter, 5 ether);
+        vm.deal(supporter2, 5 ether);
+
+        vm.prank(supporter);
+        factory.supportProject{value: 3 ether}(1);
+        vm.prank(supporter2);
+        factory.supportProject{value: 3 ether}(1);
+
+        vm.prank(creator);
+        factory.releaseMilestone(1, 0);
+        vm.prank(creator);
+        factory.proposeMilestoneCompletion(1, 0, "ipfs://proof");
+
+        vm.prank(supporter);
+        factory.voteMilestoneCompletion(1, 0, true);
+        vm.prank(supporter2);
+        factory.voteMilestoneCompletion(1, 0, true);
+
+        // Fast forward
+        vm.warp(block.timestamp + 5 days + 1);
+
+        // First finalize
+        factory.finalizeMilestoneVote(1, 0);
+
+        // Try to finalize again (should revert)
+        vm.expectRevert("Already finalized");
+        factory.finalizeMilestoneVote(1, 0);
+    }
+
+    // ------------------------------------------------
+    // Test: Voting deadline is set correctly
+    // ------------------------------------------------
+    function testVotingDeadlineIsSet() public {
+        string[3] memory names = ["A", "B", "C"];
+        uint256[3] memory amounts = [uint256(2 ether), uint256(2 ether), uint256(2 ether)];
+        string memory rewardURI = "ipfs://QmDeadline";
+
+        vm.prank(creator);
+        factory.createProject("Film Deadline", 6 ether, names, amounts, rewardURI);
+
+        vm.deal(supporter, 10 ether);
+        vm.prank(supporter);
+        factory.supportProject{value: 6 ether}(1);
+
+        vm.prank(creator);
+        factory.releaseMilestone(1, 0);
+
+        uint256 proposalTime = block.timestamp;
+        vm.prank(creator);
+        factory.proposeMilestoneCompletion(1, 0, "ipfs://proof");
+
+        (, , , , , , , , , uint256 voteDeadline, ) = factory.getMilestone(1, 0);
+        
+        assertEq(voteDeadline, proposalTime + 5 days);
     }
 }
