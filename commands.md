@@ -11,6 +11,7 @@ for ($i = 1; $i -le (cast call $env:FACTORY_ADDR "projectCount()(uint256)" --rpc
 ```bash
 cast send $env:FACTORY_ADDR "createProject(string,uint256,string[3],uint256[3],string)" "Film Dokumenter Nusantara" 5000000000000000000 '["Pra-Produksi","Produksi","Pasca-Produksi"]' '[2000000000000000000,2000000000000000000,1000000000000000000]' "ipfs://bafkreigfntvzwrl7q3bbtq2a3zxnpigycxt6z5m3tb6f36r7utmximlmeq" --rpc-url $env:RPC_URL --private-key $env:PRIVATE_KEY
 ```
+cast send $env:FACTORY_ADDR "createProject(string,uint256,string[3],uint256[3],string)" "Film Dokumenter" 5000 '["Pra-Produksi","Produksi","Pasca-Produksi"]' '[2000,2000,1000]' "ipfs://bafkreigfntvzwrl7q3bbtq2a3zxnpigycxt6z5m3tb6f36r7utmximlmeq" --rpc-url $env:RPC_URL --private-key $env:PRIVATE_KEY
 
 ## Load Env:
 ```bash
@@ -36,6 +37,9 @@ cast send $env:FACTORY_ADDR "supportProject(uint256)" <project_id> --value <supp
 cast send $env:FACTORY_ADDR "supportProject(uint256)" 1 --value 500 --rpc-url $env:RPC_URL --private-key $env:PRIVATE_KEY
 cast send $env:FACTORY_ADDR "supportProject(uint256)" 2 --value 500 --rpc-url $env:RPC_URL --private-key $env:PRIVATE_KEY
 ```
+
+cast send $env:FACTORY_ADDR "supportProject(uint256)" 3 --value 50000 --rpc-url $env:RPC_URL --private-key $env:PRIVATE_KEY
+
 
 
 ## Get Project Reward URI

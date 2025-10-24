@@ -273,7 +273,7 @@ contract ProjectFactory is ReentrancyGuard, Ownable {
                 m.finalized = true;
                 emit MilestoneCompleted(_projectId, _milestoneIndex);
                 emit MilestoneFinalized(_projectId, _milestoneIndex, true);
-            } else if (disagreePercent >= 50) {
+            } else if (disagreePercent > 50) {
                 // immediate reject -> reset
                 _resetMilestoneAfterReject(p, _milestoneIndex);
                 emit MilestoneFinalized(_projectId, _milestoneIndex, false);
@@ -295,7 +295,7 @@ contract ProjectFactory is ReentrancyGuard, Ownable {
 
         uint256 totalSupporters = p.supporters.length;
 
-        m.finalized = true;
+        
 
         if (m.totalVotes == 0) {
             // no votes -> reset
@@ -305,14 +305,15 @@ contract ProjectFactory is ReentrancyGuard, Ownable {
         }
 
         // majority check
-        if (m.agreeCount * 100 > totalSupporters * 50) {
+        if (m.agreeCount > m.disagreeCount ) {
             // Mayoritas setuju
             m.status = MilestoneStatus.Completed;
             m.completed = true;
+            m.finalized = true;
             emit MilestoneCompleted(_projectId, _milestoneIndex);
             emit MilestoneFinalized(_projectId, _milestoneIndex, true);
         } 
-        else if (m.agreeCount * 100 == m.disagreeCount * 100) {
+        else if (m.agreeCount == m.disagreeCount ) {
             // Seri --> reset
             _resetMilestoneAfterReject(p, _milestoneIndex);
             emit MilestoneFinalized(_projectId, _milestoneIndex, false);

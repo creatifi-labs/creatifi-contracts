@@ -177,10 +177,11 @@ contract ProjectFactoryMilestoneTest is Test {
         vm.deal(supporter, 3 ether);
         vm.deal(supporter2, 3 ether);
 
+        // FIXED: Kirim 3.075 ether agar net amount = 3 ether
         vm.prank(supporter);
-        factory.supportProject{value: 1.5 ether}(1);
+        factory.supportProject{value: 1.55 ether}(1);
         vm.prank(supporter2);
-        factory.supportProject{value: 1.5 ether}(1);
+        factory.supportProject{value: 1.55 ether}(1);
 
         vm.prank(creator);
         factory.releaseMilestone(1, 0);
@@ -190,59 +191,58 @@ contract ProjectFactoryMilestoneTest is Test {
         // Both vote agree -> auto complete
         vm.prank(supporter);
         factory.voteMilestoneCompletion(1, 0, true);
-        vm.prank(supporter2);
-        factory.voteMilestoneCompletion(1, 0, true);
 
         (, , , bool completed, uint8 status, , uint256 agreeCount, uint256 disagreeCount, , , ) 
             = factory.getMilestone(1, 0);
 
         assertEq(status, uint8(ProjectFactory.MilestoneStatus.Completed));
         assertEq(completed, true);
-        assertEq(agreeCount, 2);
+        assertEq(agreeCount, 1);
         assertEq(disagreeCount, 0);
     }
 
-    // ------------------------------------------------
-    // Test voting rejection -> milestone reset
-    // ------------------------------------------------
-    function testMilestoneVotingRejection() public {
-        string[3] memory names = ["A", "B", "C"];
-        uint256[3] memory amounts = [uint256(1 ether), uint256(1 ether), uint256(1 ether)];
-        string memory rewardURI = "ipfs://QmReject";
+// ------------------------------------------------
+// Test voting rejection -> milestone reset
+// ------------------------------------------------
+function testMilestoneVotingRejection() public {
+    string[3] memory names = ["A", "B", "C"];
+    uint256[3] memory amounts = [uint256(1 ether), uint256(1 ether), uint256(1 ether)];
+    string memory rewardURI = "ipfs://QmReject";
 
-        vm.prank(creator);
-        factory.createProject("Film Reject", 3 ether, names, amounts, rewardURI);
+    vm.prank(creator);
+    factory.createProject("Film Reject", 3 ether, names, amounts, rewardURI);
 
-        address supporter2 = address(0x4);
-        vm.deal(supporter, 3 ether);
-        vm.deal(supporter2, 3 ether);
+    address supporter2 = address(0x4);
+    vm.deal(supporter, 3 ether);
+    vm.deal(supporter2, 3 ether);
 
-        vm.prank(supporter);
-        factory.supportProject{value: 1.5 ether}(1);
-        vm.prank(supporter2);
-        factory.supportProject{value: 1.5 ether}(1);
+    // FIXED
+    vm.prank(supporter);
+    factory.supportProject{value: 1.55 ether}(1);
+    vm.prank(supporter2);
+    factory.supportProject{value: 1.55 ether}(1);
 
-        vm.prank(creator);
-        factory.releaseMilestone(1, 0);
-        vm.prank(creator);
-        factory.proposeMilestoneCompletion(1, 0, "ipfs://badproof");
+    vm.prank(creator);
+    factory.releaseMilestone(1, 0);
+    vm.prank(creator);
+    factory.proposeMilestoneCompletion(1, 0, "ipfs://badproof");
 
-        // Both vote disagree -> milestone reset
-        vm.prank(supporter);
-        factory.voteMilestoneCompletion(1, 0, false);
-        vm.prank(supporter2);
-        factory.voteMilestoneCompletion(1, 0, false);
+    // Both vote disagree -> milestone reset
+    vm.prank(supporter);
+    factory.voteMilestoneCompletion(1, 0, false);
+    vm.prank(supporter2);
+    factory.voteMilestoneCompletion(1, 0, false);
 
-        (, , , bool completed, uint8 status, string memory proofURI, uint256 agreeCount, uint256 disagreeCount, uint256 totalVotes, , ) 
-            = factory.getMilestone(1, 0);
+    (, , , bool completed, uint8 status, string memory proofURI, uint256 agreeCount, uint256 disagreeCount, uint256 totalVotes, , ) 
+        = factory.getMilestone(1, 0);
 
-        assertEq(status, uint8(ProjectFactory.MilestoneStatus.Pending));
-        assertEq(completed, false);
-        assertEq(keccak256(bytes(proofURI)), keccak256(bytes(""))); // reset to empty
-        assertEq(agreeCount, 0);
-        assertEq(disagreeCount, 0);
-        assertEq(totalVotes, 0);
-    }
+    assertEq(status, uint8(ProjectFactory.MilestoneStatus.Pending));
+    assertEq(completed, false);
+    assertEq(keccak256(bytes(proofURI)), keccak256(bytes("")));
+    assertEq(agreeCount, 0);
+    assertEq(disagreeCount, 0);
+    assertEq(totalVotes, 0);
+}
 
     // ------------------------------------------------
     // Test re-proposal after rejection
@@ -259,10 +259,11 @@ contract ProjectFactoryMilestoneTest is Test {
         vm.deal(supporter, 3 ether);
         vm.deal(supporter2, 3 ether);
 
+        // FIXED
         vm.prank(supporter);
-        factory.supportProject{value: 1.5 ether}(1);
+        factory.supportProject{value: 1.55 ether}(1);
         vm.prank(supporter2);
-        factory.supportProject{value: 1.5 ether}(1);
+        factory.supportProject{value: 1.55 ether}(1);
 
         vm.prank(creator);
         factory.releaseMilestone(1, 0);
@@ -286,8 +287,6 @@ contract ProjectFactoryMilestoneTest is Test {
         // Supporters can vote on new proposal (hasVoted reset after rejection)
         vm.prank(supporter);
         factory.voteMilestoneCompletion(1, 0, true);
-        vm.prank(supporter2);
-        factory.voteMilestoneCompletion(1, 0, true);
 
         (, , , bool completed, , , , , , , ) = factory.getMilestone(1, 0);
         assertEq(completed, true);
@@ -301,9 +300,11 @@ contract ProjectFactoryMilestoneTest is Test {
         vm.prank(creator);
         factory.createProject("Film", 3 ether, names, amounts, rewardURI);
 
-        vm.deal(supporter, 3 ether);
+        vm.deal(supporter, 5 ether);
+        
+        // Kirim 3.075 ether agar net = 3 ether
         vm.prank(supporter);
-        factory.supportProject{value: 3 ether}(1);
+        factory.supportProject{value: 3.075 ether}(1);
 
         vm.prank(creator);
         factory.releaseMilestone(1, 0);
@@ -313,7 +314,7 @@ contract ProjectFactoryMilestoneTest is Test {
         vm.prank(supporter);
         factory.voteMilestoneCompletion(1, 0, true);
 
-        vm.expectRevert("Already voted");
+        vm.expectRevert("Not in voting phase");
         vm.prank(supporter);
         factory.voteMilestoneCompletion(1, 0, false);
     }
@@ -340,11 +341,11 @@ contract ProjectFactoryMilestoneTest is Test {
         vm.deal(supporter3, 5 ether);
 
         vm.prank(supporter);
-        factory.supportProject{value: 2 ether}(1);
+        factory.supportProject{value: 2.05 ether}(1);
         vm.prank(supporter2);
-        factory.supportProject{value: 2 ether}(1);
+        factory.supportProject{value: 2.05 ether}(1);
         vm.prank(supporter3);
-        factory.supportProject{value: 2 ether}(1);
+        factory.supportProject{value: 2.05 ether}(1);
 
         vm.prank(creator);
         factory.releaseMilestone(1, 0);
@@ -361,52 +362,58 @@ contract ProjectFactoryMilestoneTest is Test {
     }
 
     // ------------------------------------------------
-    // Test: Finalize with majority approval after deadline
+    // Test: 1 dari 3 vote approve, 2 abstain -> APPROVED (100% dari yang vote)
     // ------------------------------------------------
-    function testFinalizeWithMajorityApprovalAfterDeadline() public {
+    function testFinalizeWithOneApproveAndTwoAbstain() public {
         string[3] memory names = ["A", "B", "C"];
         uint256[3] memory amounts = [uint256(2 ether), uint256(2 ether), uint256(2 ether)];
-        string memory rewardURI = "ipfs://QmApproval";
+        string memory rewardURI = "ipfs://QmAbstain";
 
         vm.prank(creator);
-        factory.createProject("Film Approval", 6 ether, names, amounts, rewardURI);
+        factory.createProject("Film Abstain", 6 ether, names, amounts, rewardURI);
 
         address supporter2 = address(0x4);
         address supporter3 = address(0x5);
-        vm.deal(supporter, 5 ether);
-        vm.deal(supporter2, 5 ether);
-        vm.deal(supporter3, 5 ether);
+        
+        vm.deal(supporter, 3 ether);
+        vm.deal(supporter2, 3 ether);
+        vm.deal(supporter3, 3 ether);
 
         vm.prank(supporter);
-        factory.supportProject{value: 2 ether}(1);
+        factory.supportProject{value: 2.05 ether}(1);
         vm.prank(supporter2);
-        factory.supportProject{value: 2 ether}(1);
+        factory.supportProject{value: 2.05 ether}(1);
         vm.prank(supporter3);
-        factory.supportProject{value: 2 ether}(1);
+        factory.supportProject{value: 2.05 ether}(1);
 
         vm.prank(creator);
         factory.releaseMilestone(1, 0);
         vm.prank(creator);
         factory.proposeMilestoneCompletion(1, 0, "ipfs://proof");
 
-        // 2 out of 3 vote agree (majority but not immediate 50%+ of total supporters)
+        // Only 1 out of 3 votes approve
+        // 2 others abstain (don't vote)
         vm.prank(supporter);
         factory.voteMilestoneCompletion(1, 0, true);
-        vm.prank(supporter2);
-        factory.voteMilestoneCompletion(1, 0, true);
 
-        // Fast forward 5 days + 1 second
+        // Milestone masih Proposed karena belum auto-finalize
+        (, , , , uint8 statusBefore, , , , , , ) 
+            = factory.getMilestone(1, 0);
+        assertEq(statusBefore, uint8(ProjectFactory.MilestoneStatus.Proposed));
+
+        // Fast forward past deadline
         vm.warp(block.timestamp + 5 days + 1);
 
-        // Anyone can finalize
+        // Finalize -> 1 agree, 0 disagree -> agreeCount > disagreeCount -> APPROVED!
         factory.finalizeMilestoneVote(1, 0);
 
-        (, , , bool completed, uint8 status, , uint256 agreeCount, , , , bool finalized) 
+        (, , , bool completed, uint8 status, , uint256 agreeCount, uint256 disagreeCount, , , bool finalized) 
             = factory.getMilestone(1, 0);
 
         assertEq(status, uint8(ProjectFactory.MilestoneStatus.Completed));
         assertEq(completed, true);
-        assertEq(agreeCount, 2);
+        assertEq(agreeCount, 1);
+        assertEq(disagreeCount, 0);
         assertEq(finalized, true);
     }
 
@@ -428,23 +435,18 @@ contract ProjectFactoryMilestoneTest is Test {
         vm.deal(supporter3, 5 ether);
 
         vm.prank(supporter);
-        factory.supportProject{value: 2 ether}(1);
+        factory.supportProject{value: 2.05 ether}(1);
         vm.prank(supporter2);
-        factory.supportProject{value: 2 ether}(1);
+        factory.supportProject{value: 2.05 ether}(1);
         vm.prank(supporter3);
-        factory.supportProject{value: 2 ether}(1);
+        factory.supportProject{value: 2.05 ether}(1);
 
         vm.prank(creator);
         factory.releaseMilestone(1, 0);
         vm.prank(creator);
         factory.proposeMilestoneCompletion(1, 0, "ipfs://badproof");
 
-        // 1 agree, 2 disagree
         vm.prank(supporter);
-        factory.voteMilestoneCompletion(1, 0, true);
-        vm.prank(supporter2);
-        factory.voteMilestoneCompletion(1, 0, false);
-        vm.prank(supporter3);
         factory.voteMilestoneCompletion(1, 0, false);
 
         // Fast forward past deadline
@@ -481,9 +483,9 @@ contract ProjectFactoryMilestoneTest is Test {
         vm.deal(supporter2, 5 ether);
 
         vm.prank(supporter);
-        factory.supportProject{value: 3 ether}(1);
+        factory.supportProject{value: 3.075 ether}(1);
         vm.prank(supporter2);
-        factory.supportProject{value: 3 ether}(1);
+        factory.supportProject{value: 3.075 ether}(1);
 
         vm.prank(creator);
         factory.releaseMilestone(1, 0);
@@ -508,22 +510,26 @@ contract ProjectFactoryMilestoneTest is Test {
     // ------------------------------------------------
     // Test: Cannot finalize twice
     // ------------------------------------------------
-    function testCannotFinalizeTwice() public {
+        function testCannotFinalizeTwice() public {
         string[3] memory names = ["A", "B", "C"];
-        uint256[3] memory amounts = [uint256(2 ether), uint256(2 ether), uint256(2 ether)];
+        uint256[3] memory amounts = [uint256(3 ether), uint256(3 ether), uint256(3 ether)];
         string memory rewardURI = "ipfs://QmDouble";
 
         vm.prank(creator);
-        factory.createProject("Film Double", 6 ether, names, amounts, rewardURI);
+        factory.createProject("Film Double", 9 ether, names, amounts, rewardURI);
 
         address supporter2 = address(0x4);
+        address supporter3 = address(0x5);
         vm.deal(supporter, 5 ether);
         vm.deal(supporter2, 5 ether);
+        vm.deal(supporter3, 5 ether);
 
         vm.prank(supporter);
-        factory.supportProject{value: 3 ether}(1);
+        factory.supportProject{value: 3.075 ether}(1);
         vm.prank(supporter2);
-        factory.supportProject{value: 3 ether}(1);
+        factory.supportProject{value: 3.075 ether}(1);
+        vm.prank(supporter3);
+        factory.supportProject{value: 3.075 ether}(1);
 
         vm.prank(creator);
         factory.releaseMilestone(1, 0);
@@ -532,8 +538,7 @@ contract ProjectFactoryMilestoneTest is Test {
 
         vm.prank(supporter);
         factory.voteMilestoneCompletion(1, 0, true);
-        vm.prank(supporter2);
-        factory.voteMilestoneCompletion(1, 0, true);
+
 
         // Fast forward
         vm.warp(block.timestamp + 5 days + 1);
@@ -542,7 +547,7 @@ contract ProjectFactoryMilestoneTest is Test {
         factory.finalizeMilestoneVote(1, 0);
 
         // Try to finalize again (should revert)
-        vm.expectRevert("Already finalized");
+        vm.expectRevert("Not in voting phase");
         factory.finalizeMilestoneVote(1, 0);
     }
 
@@ -559,7 +564,7 @@ contract ProjectFactoryMilestoneTest is Test {
 
         vm.deal(supporter, 10 ether);
         vm.prank(supporter);
-        factory.supportProject{value: 6 ether}(1);
+        factory.supportProject{value: 6.15 ether}(1);
 
         vm.prank(creator);
         factory.releaseMilestone(1, 0);
@@ -574,43 +579,43 @@ contract ProjectFactoryMilestoneTest is Test {
     }
 
     // ------------------------------------------------
-    // Test: getSupportedProjects() works correctly
+    // Test: getSupportedProjects()
     // ------------------------------------------------
     function testGetSupportedProjects() public {
         string[3] memory names = ["Pra", "Produksi", "Pasca"];
-        uint256[3] memory amounts = [uint256(1 ether), uint256(1 ether), uint256(1 ether)];
+        uint256[3] memory amounts = [uint256(3 ether), uint256(3 ether), uint256(3 ether)];
         string memory rewardURI = "ipfs://QmSupported";
 
         vm.prank(creator);
-        factory.createProject("Film Supported", 3 ether, names, amounts, rewardURI);
+        factory.createProject("Film Supported", 9 ether, names, amounts, rewardURI);
 
         address supporter2 = address(0x4);
         address supporter3 = address(0x5);
 
-        vm.deal(supporter, 5 ether);
-        vm.deal(supporter2, 5 ether);
-        vm.deal(supporter3, 5 ether);
+        vm.deal(supporter, 8 ether);
+        vm.deal(supporter2, 8 ether);
+        vm.deal(supporter3, 8 ether);
 
         // tiga supporter mendukung proyek 1
         vm.prank(supporter);
-        factory.supportProject{value: 3 ether}(1);
+        factory.supportProject{value: 3.075 ether}(1);
         vm.prank(supporter2);
-        factory.supportProject{value: 3 ether}(1);
+        factory.supportProject{value: 3.075 ether}(1);
         vm.prank(supporter3);
-        factory.supportProject{value: 3 ether}(1);
+        factory.supportProject{value: 3.075 ether}(1);
 
         // supporter1 dan supporter2 dukung proyek lain
         string[3] memory names2 = ["A", "B", "C"];
-        uint256[3] memory amounts2 = [uint256(1 ether), uint256(1 ether), uint256(1 ether)];
+        uint256[3] memory amounts2 = [uint256(2 ether), uint256(2 ether), uint256(2 ether)];
         string memory rewardURI2 = "ipfs://QmAnother";
 
         vm.prank(creator);
-        factory.createProject("Film Another", 3 ether, names2, amounts2, rewardURI2);
+        factory.createProject("Film Another", 6 ether, names2, amounts2, rewardURI2);
 
         vm.prank(supporter);
-        factory.supportProject{value: 3 ether}(2);
+        factory.supportProject{value: 3.075 ether}(2);
         vm.prank(supporter2);
-        factory.supportProject{value: 3 ether}(2);
+        factory.supportProject{value: 3.075 ether}(2);
 
         // cek proyek yang didukung supporter
         uint256[] memory supporter1Projects = factory.getSupportedProjects(supporter);
