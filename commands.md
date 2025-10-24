@@ -34,6 +34,7 @@ forge verify-contract --chain sepolia --compiler-version v0.8.30+commit.31d8a9cf
 cast send $env:FACTORY_ADDR "supportProject(uint256)" <project_id> --value <support_amount> --rpc-url $env:RPC_URL --private-key $env:PRIVATE_KEY
 
 cast send $env:FACTORY_ADDR "supportProject(uint256)" 1 --value 500 --rpc-url $env:RPC_URL --private-key $env:PRIVATE_KEY
+cast send $env:FACTORY_ADDR "supportProject(uint256)" 2 --value 500 --rpc-url $env:RPC_URL --private-key $env:PRIVATE_KEY
 ```
 
 

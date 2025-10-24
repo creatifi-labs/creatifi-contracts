@@ -3,12 +3,17 @@ pragma solidity ^0.8.20;
 
 import "@openzeppelin/contracts/utils/ReentrancyGuard.sol";
 import "@openzeppelin/contracts/access/Ownable.sol";
+import "@openzeppelin/contracts/utils/structs/EnumerableSet.sol";
+
 
 import "./RewardNFT.sol";
 import "./ReputationManager.sol";
 
 contract ProjectFactory is ReentrancyGuard, Ownable {
     enum MilestoneStatus { Pending, Proposed, Completed }
+    using EnumerableSet for EnumerableSet.UintSet;
+    mapping(address => EnumerableSet.UintSet) private supportedProjects;
+
 
     struct Milestone {
         string name;
@@ -169,9 +174,10 @@ contract ProjectFactory is ReentrancyGuard, Ownable {
 
         if (accepted > 0) {
             rewardNFT.mintSupportNFT(msg.sender, p.rewardURI);
-            // note: match your ReputationManager signature
             reputationManager.updateScore(msg.sender, _projectId, accepted);
             emit ProjectSupported(_projectId, msg.sender, accepted);
+            supportedProjects[msg.sender].add(_projectId);
+
         } else {
             emit ProjectSupported(_projectId, msg.sender, 0);
         }
@@ -413,5 +419,14 @@ contract ProjectFactory is ReentrancyGuard, Ownable {
 
     function getProjectRewardURI(uint256 _projectId) external view returns (string memory) {
         return projects[_projectId].rewardURI;
+    }
+    
+    function getSupportedProjects(address _user) external view returns (uint256[] memory) {
+        uint256 length = supportedProjects[_user].length();
+        uint256[] memory ids = new uint256[](length);
+        for (uint256 i = 0; i < length; i++) {
+            ids[i] = supportedProjects[_user].at(i);
+        }
+        return ids;
     }
 }

@@ -572,4 +572,57 @@ contract ProjectFactoryMilestoneTest is Test {
         
         assertEq(voteDeadline, proposalTime + 5 days);
     }
+
+    // ------------------------------------------------
+    // Test: getSupportedProjects() works correctly
+    // ------------------------------------------------
+    function testGetSupportedProjects() public {
+        string[3] memory names = ["Pra", "Produksi", "Pasca"];
+        uint256[3] memory amounts = [uint256(1 ether), uint256(1 ether), uint256(1 ether)];
+        string memory rewardURI = "ipfs://QmSupported";
+
+        vm.prank(creator);
+        factory.createProject("Film Supported", 3 ether, names, amounts, rewardURI);
+
+        address supporter2 = address(0x4);
+        address supporter3 = address(0x5);
+
+        vm.deal(supporter, 5 ether);
+        vm.deal(supporter2, 5 ether);
+        vm.deal(supporter3, 5 ether);
+
+        // tiga supporter mendukung proyek 1
+        vm.prank(supporter);
+        factory.supportProject{value: 3 ether}(1);
+        vm.prank(supporter2);
+        factory.supportProject{value: 3 ether}(1);
+        vm.prank(supporter3);
+        factory.supportProject{value: 3 ether}(1);
+
+        // supporter1 dan supporter2 dukung proyek lain
+        string[3] memory names2 = ["A", "B", "C"];
+        uint256[3] memory amounts2 = [uint256(1 ether), uint256(1 ether), uint256(1 ether)];
+        string memory rewardURI2 = "ipfs://QmAnother";
+
+        vm.prank(creator);
+        factory.createProject("Film Another", 3 ether, names2, amounts2, rewardURI2);
+
+        vm.prank(supporter);
+        factory.supportProject{value: 3 ether}(2);
+        vm.prank(supporter2);
+        factory.supportProject{value: 3 ether}(2);
+
+        // cek proyek yang didukung supporter
+        uint256[] memory supporter1Projects = factory.getSupportedProjects(supporter);
+        uint256[] memory supporter2Projects = factory.getSupportedProjects(supporter2);
+        uint256[] memory supporter3Projects = factory.getSupportedProjects(supporter3);
+
+        assertEq(supporter1Projects.length, 2); // dukung project 1 dan 2
+        assertEq(supporter2Projects.length, 2); // dukung project 1 dan 2
+        assertEq(supporter3Projects.length, 1); // cuma project 1
+
+        assertEq(supporter1Projects[0], 1);
+        assertEq(supporter1Projects[1], 2);
+    }
+
 }
