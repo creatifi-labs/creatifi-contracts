@@ -174,7 +174,7 @@ contract ProjectFactory is ReentrancyGuard, Ownable {
 
         if (accepted > 0) {
             rewardNFT.mintSupportNFT(msg.sender, p.rewardURI);
-            reputationManager.updateScore(msg.sender, _projectId, accepted);
+            reputationManager.updateScore(msg.sender, _projectId, accepted, p.targetAmount);
             emit ProjectSupported(_projectId, msg.sender, accepted);
             supportedProjects[msg.sender].add(_projectId);
 
@@ -292,9 +292,6 @@ contract ProjectFactory is ReentrancyGuard, Ownable {
         require(m.status == MilestoneStatus.Proposed, "Not in voting phase");
         require(block.timestamp >= m.voteDeadline, "Voting still active");
         require(!m.finalized, "Already finalized");
-
-        uint256 totalSupporters = p.supporters.length;
-
         
 
         if (m.totalVotes == 0) {

@@ -11,22 +11,21 @@ contract ReputationManagerTest is Test {
     address supporter = address(0x3);
 
     function setUp() public {
-        // deploy contract dan set factory
         rep = new ReputationManager(owner);
         vm.prank(owner);
         rep.setFactory(factory);
     }
 
     // ------------------------------------------------------------
-    // Test: factory bisa update skor per project
+    // Test: factory bisa update skor per project dan total score
     // ------------------------------------------------------------
     function testUpdateScorePerProject() public {
         vm.startPrank(factory);
-        rep.updateScore(supporter, 1, 100); // projectId 1
-        rep.updateScore(supporter, 2, 50);  // projectId 2
+        rep.updateScore(supporter, 1, 100, 500); // 20% kontribusi
+        rep.updateScore(supporter, 2, 150, 500); // 30% kontribusi
         vm.stopPrank();
 
-        // cek nilai tiap project
+        // cek skor per project
         uint256 score1 = rep.getProjectScore(1, supporter);
         uint256 score2 = rep.getProjectScore(2, supporter);
 
@@ -34,16 +33,23 @@ contract ReputationManagerTest is Test {
         uint256 total = rep.getTotalScore(supporter);
 
         assertEq(score1, 100);
-        assertEq(score2, 50);
-        assertEq(total, 150);
+        assertEq(score2, 150);
+        assertEq(total, 250);
+
+        // cek tier masing-masing project
+        ReputationManager.Tier tier1 = rep.getSupporterTier(1, supporter);
+        ReputationManager.Tier tier2 = rep.getSupporterTier(2, supporter);
+
+        assertEq(uint256(tier1), uint256(ReputationManager.Tier.Silver)); // 20%
+        assertEq(uint256(tier2), uint256(ReputationManager.Tier.Gold));   // 30%
     }
 
     // ------------------------------------------------------------
-    // Test: hanya factory yang boleh update
+    // Test: hanya factory yang boleh update score
     // ------------------------------------------------------------
     function testOnlyFactoryCanUpdate() public {
         vm.expectRevert("Not factory");
-        rep.updateScore(supporter, 1, 10);
+        rep.updateScore(supporter, 1, 10, 500);
     }
 
     // ------------------------------------------------------------
@@ -60,7 +66,7 @@ contract ReputationManagerTest is Test {
     }
 
     // ------------------------------------------------------------
-    // Test: event emit setelah updateScore
+    // Test: event ProjectScoreUpdated dan TotalScoreUpdated dipancarkan
     // ------------------------------------------------------------
     function testEventEmittedOnScoreUpdate() public {
         vm.startPrank(factory);
@@ -71,7 +77,34 @@ contract ReputationManagerTest is Test {
         vm.expectEmit(true, true, false, true);
         emit ReputationManager.TotalScoreUpdated(supporter, 100);
 
-        rep.updateScore(supporter, 1, 100);
+        vm.expectEmit(true, true, false, true);
+        emit ReputationManager.SupporterTierUpdated(1, supporter, ReputationManager.Tier.Silver);
+
+        rep.updateScore(supporter, 1, 100, 500);
+
+        vm.stopPrank();
+    }
+
+    // ------------------------------------------------------------
+    // Test: tier berubah sesuai kontribusi kumulatif dalam 1 proyek
+    // ------------------------------------------------------------
+    function testTierUpgradesCorrectly() public {
+        vm.startPrank(factory);
+
+        // Awalnya 10% → Bronze
+        rep.updateScore(supporter, 1, 50, 500);
+        ReputationManager.Tier tier1 = rep.getSupporterTier(1, supporter);
+        assertEq(uint256(tier1), uint256(ReputationManager.Tier.Bronze));
+
+        // Tambah jadi total 25% → Silver
+        rep.updateScore(supporter, 1, 75, 500);
+        ReputationManager.Tier tier2 = rep.getSupporterTier(1, supporter);
+        assertEq(uint256(tier2), uint256(ReputationManager.Tier.Silver));
+
+        // Tambah lagi jadi total 35% → Gold
+        rep.updateScore(supporter, 1, 50, 500);
+        ReputationManager.Tier tier3 = rep.getSupporterTier(1, supporter);
+        assertEq(uint256(tier3), uint256(ReputationManager.Tier.Gold));
 
         vm.stopPrank();
     }

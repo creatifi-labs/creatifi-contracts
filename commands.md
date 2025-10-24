@@ -13,6 +13,8 @@ cast send $env:FACTORY_ADDR "createProject(string,uint256,string[3],uint256[3],s
 ```
 cast send $env:FACTORY_ADDR "createProject(string,uint256,string[3],uint256[3],string)" "Film Dokumenter" 5000 '["Pra-Produksi","Produksi","Pasca-Produksi"]' '[2000,2000,1000]' "ipfs://bafkreigfntvzwrl7q3bbtq2a3zxnpigycxt6z5m3tb6f36r7utmximlmeq" --rpc-url $env:RPC_URL --private-key $env:PRIVATE_KEY
 
+cast send $env:FACTORY_ADDR "createProject(string,uint256,string[3],uint256[3],string)" "Musik Jazz" 3000000000000000000 '["Pra-Produksi","Produksi","Pasca-Produksi"]' '[1000000000000000000,1000000000000000000,1000000000000000000]' "ipfs://bafkreigfntvzwrl7q3bbtq2a3zxnpigycxt6z5m3tb6f36r7utmximlmeq" --rpc-url $env:RPC_URL --private-key $env:PRIVATE_KEY
+
 ## Load Env:
 ```bash
 Get-Content .env | ForEach-Object {

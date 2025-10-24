@@ -9,12 +9,17 @@ contract ReputationManager is Ownable {
     // total agregat per supporter (semua project)
     mapping(address => uint256) public totalScore;
 
+    // tier per project: 1 = Bronze, 2 = Silver, 3 = Gold
+    enum Tier { None, Bronze, Silver, Gold }
+    mapping(uint256 => mapping(address => Tier)) public supporterTier;
+
     // address project factory yang berhak update
     address public factory;
 
     event FactorySet(address indexed factory);
     event ProjectScoreUpdated(uint256 indexed projectId, address indexed supporter, uint256 newProjectScore);
     event TotalScoreUpdated(address indexed supporter, uint256 newTotalScore);
+    event SupporterTierUpdated(uint256 indexed projectId, address indexed supporter, Tier newTier);
 
     constructor(address ownerAddress) Ownable(ownerAddress) {}
 
@@ -28,16 +33,41 @@ contract ReputationManager is Ownable {
         emit FactorySet(_factory);
     }
 
-    // update skor supporter untuk sebuah project (dipanggil dari ProjectFactory)
-    // amount: jumlah ETH yang diterima dari support (atau bisa dijadikan weighting)
-    function updateScore(address supporter, uint256 projectId, uint256 amount) external onlyFactory {
-        // update per-project
+    /**
+     * @dev Dipanggil dari ProjectFactory ketika supporter mendukung sebuah project.
+     * @param supporter Alamat supporter
+     * @param projectId ID project
+     * @param amount Jumlah ETH yang dikontribusikan
+     * @param targetAmount Target total project untuk menentukan tier
+     */
+    function updateScore(
+        address supporter,
+        uint256 projectId,
+        uint256 amount,
+        uint256 targetAmount
+    ) external onlyFactory {
+        // update per-project score
         projectScores[projectId][supporter] += amount;
         emit ProjectScoreUpdated(projectId, supporter, projectScores[projectId][supporter]);
 
-        // update total agregat
+        // update total agregat score
         totalScore[supporter] += amount;
         emit TotalScoreUpdated(supporter, totalScore[supporter]);
+
+        // hitung persentase kontribusi untuk menentukan tier
+        uint256 percentage = (projectScores[projectId][supporter] * 100) / targetAmount;
+        Tier newTier;
+
+        if (percentage >= 30) {
+            newTier = Tier.Gold;
+        } else if (percentage >= 20) {
+            newTier = Tier.Silver;
+        } else {
+            newTier = Tier.Bronze;
+        }
+
+        supporterTier[projectId][supporter] = newTier;
+        emit SupporterTierUpdated(projectId, supporter, newTier);
     }
 
     // getter helper
@@ -47,5 +77,9 @@ contract ReputationManager is Ownable {
 
     function getTotalScore(address supporter) external view returns (uint256) {
         return totalScore[supporter];
+    }
+
+    function getSupporterTier(uint256 projectId, address supporter) external view returns (Tier) {
+        return supporterTier[projectId][supporter];
     }
 }
