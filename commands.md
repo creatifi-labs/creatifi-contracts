@@ -24,12 +24,17 @@ Get-Content .env | ForEach-Object {
 ## Verify Contract:
 ```bash
 forge verify-contract --chain sepolia --compiler-version v0.8.20+commit.a1b79de6 --num-of-optimizations 200 --etherscan-api-key "$env:ETHERSCAN_API_KEY" <contract_addr> src/<file_name>:<class_name>
+
+forge verify-contract --chain sepolia --compiler-version v0.8.30+commit.31d8a9cf --num-of-optimizations 200 --etherscan-api-key $env:ETHERSCAN_API_KEY $env:NFT_ADDR src/RewardNFT.sol:RewardNFT
+forge verify-contract --chain sepolia --compiler-version v0.8.30+commit.31d8a9cf --num-of-optimizations 200 --etherscan-api-key $env:ETHERSCAN_API_KEY $env:FACTORY_ADDR src/ProjectFactory.sol:ProjectFactory
+forge verify-contract --chain sepolia --compiler-version v0.8.30+commit.31d8a9cf --num-of-optimizations 200 --etherscan-api-key $env:ETHERSCAN_API_KEY $env:REPUTATION_ADDR src/ReputationManager.sol:ReputationManager
 ```
 ## Support Project:
 ```bash
 cast send $env:FACTORY_ADDR "supportProject(uint256)" <project_id> --value <support_amount> --rpc-url $env:RPC_URL --private-key $env:PRIVATE_KEY
-```
+
 cast send $env:FACTORY_ADDR "supportProject(uint256)" 1 --value 500 --rpc-url $env:RPC_URL --private-key $env:PRIVATE_KEY
+```
 
 
 ## Get Project Reward URI
@@ -37,6 +42,3 @@ cast send $env:FACTORY_ADDR "supportProject(uint256)" 1 --value 500 --rpc-url $e
 cast call $env:FACTORY_ADDR "getProjectRewardURI(uint256)(string)" <project_id> --rpc-url $env:RPC_URL
 ```
 
-forge verify-contract --chain sepolia --compiler-version v0.8.30+commit.31d8a9cf --num-of-optimizations 200 --etherscan-api-key $env:ETHERSCAN_API_KEY 0xA764B35ccb50773f5b1C6783e735311c404C2a83 src/RewardNFT.sol:RewardNFT
-forge verify-contract --chain sepolia --compiler-version v0.8.30+commit.31d8a9cf --num-of-optimizations 200 --etherscan-api-key $env:ETHERSCAN_API_KEY 0xE2dBF05a47ad8a9A82C8624e77171bAe6aE6e3d5 src/ProjectFactory.sol:ProjectFactory
-forge verify-contract --chain sepolia --compiler-version v0.8.30+commit.31d8a9cf --num-of-optimizations 200 --etherscan-api-key $env:ETHERSCAN_API_KEY 0x98220e68cb9B019c3E26B8F1e5e7C4bc973E534a src/ReputationManager.sol:ReputationManager
